@@ -26,7 +26,9 @@ test('planes: topes, módulos y precio de cada plan', () => {
 });
 test('enterprise: $300.000 + $5.000 por habitación sobre 30', () => {
   assert.equal(precioEnterprise(30), 300000); assert.equal(precioEnterprise(31), 305000); assert.equal(precioEnterprise(45), 375000); assert.equal(precioEnterprise(60), 450000); assert.equal(precioEnterprise(10), 300000);
-  assert.equal(planDefaults('enterprise', 45).price, 375000); assert.equal(planDefaults('enterprise').max_rooms, 31);
+  assert.equal(planDefaults('enterprise', 45).price, 375000); assert.equal(planDefaults('enterprise').max_users, null);
+  assert.throws(() => cleanInstalacion({ ...base, plan: 'enterprise', max_users: '' }), /a medida/);
+  assert.equal(cleanInstalacion({ ...base, plan: 'enterprise', max_users: '25' }).max_users, 25); assert.equal(planDefaults('enterprise').max_rooms, 31);
 });
 test('instalación de Hotelex: topes y módulos por defecto del plan, editables, y validados', () => {
   const a = cleanInstalacion({ ...base, plan: 'pro' });

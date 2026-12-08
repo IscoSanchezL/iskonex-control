@@ -103,7 +103,8 @@ export const HOTELEX_PLANS = {
   start: { name: 'Start', rooms: 10, users: 3, price: 170000, modules: [] },
   pro: { name: 'Pro', rooms: 20, users: 5, price: 240000, modules: ['compras', 'minibar', 'conciliacion', 'correo'] },
   plus: { name: 'Plus', rooms: 30, users: 10, price: 300000, modules: MODULE_KEYS },
-  enterprise: { name: 'Enterprise', rooms: 31, users: 20, price: 305000, modules: MODULE_KEYS },
+  enterprise: { name: 'Enterprise', rooms: 31, users: null, price: 305000, // cotización COT-2026-001: 31 o más habitaciones, usuarios «a medida» (se escriben por hotel), desde $305.000
+    modules: MODULE_KEYS },
 };
 /** Topes, módulos y precio que se rellenan al elegir el plan (todo editable). `rooms` solo cambia el precio de Enterprise. */
 /** Plan anual: se pagan 10 mensualidades y se cubren 12 meses. */
@@ -180,6 +181,7 @@ export function cleanInstalacion(i) {
       const num = (v, def) => (v === '' || v === undefined || v === null ? def : Number(v));
       const max_rooms = num(i.max_rooms, d.max_rooms), max_users = num(i.max_users, d.max_users);
       if (!Number.isInteger(max_rooms) || max_rooms < 1 || max_rooms > 1000) throw new Error('Las habitaciones deben ser un entero entre 1 y 1000.');
+      if (plan === 'enterprise' && !Number.isInteger(max_users)) throw new Error('Enterprise es a medida: escriba los usuarios acordados con el hotel.');
       if (!Number.isInteger(max_users) || max_users < 1 || max_users > 500) throw new Error('Los usuarios deben ser un entero entre 1 y 500.');
       const modules = Object.fromEntries(MODULE_KEYS.map((k) => [k, i.modules && k in i.modules ? i.modules[k] === true || i.modules[k] === 'true' : d.modules[k]]));
       extra = { max_rooms, max_users, modules };
