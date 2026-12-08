@@ -111,3 +111,27 @@ export async function generarContrato({ year, cliente_id, instalacion_id, hotel_
     return { id: kref.id, ...body };
   });
 }
+
+/* ---------- comprobantes de pago ---------- */
+/** El comprobante de un pago (su id es el del pago: solo puede haber uno). null si aún no se ha generado. */
+export async function leerComprobante(pagoId) {
+  const s = await getDoc(doc(db, 'comprobantes', pagoId));
+  return s.exists() ? { id: s.id, ...s.data() } : null;
+}
+/**
+ * Genera el comprobante CP-AAAA-NNN de un pago ya registrado, en UNA transacción: toma el consecutivo del año (contadores/comprobante-AAAA),
+ * lo sube y guarda el comprobante inmutable con id = id del pago. Si el pago ya tiene comprobante devuelve ese (no gasta número).
+ * `armar(numero)` devuelve la instantánea (src/comprobante.js).
+ */
+export async function generarComprobante({ year, pago, armar, by, prefijo }) {
+  const cref = doc(db, 'contadores', `comprobante-${year}`), kref = doc(db, 'comprobantes', pago.id);
+  return runTransaction(db, async (tx) => {
+    const [cur, ya] = await Promise.all([tx.get(cref), tx.get(kref)]);
+    if (ya.exists()) return { id: ya.id, ...ya.data() };
+    const seq = (cur.exists() ? cur.data().n : 0) + 1, ts = nowTs(), number = `${prefijo}-${year}-${String(seq).padStart(3, '0')}`;
+    tx.set(cref, { n: seq, year, updated_at: ts });
+    const body = { number, seq, year, pago_id: pago.id, cliente_id: pago.cliente_id, instalacion_id: pago.instalacion_id, product: pago.product, date: pago.date, data: armar(number), by, created_at: ts };
+    tx.set(kref, body);
+    return { id: kref.id, ...body };
+  });
+}

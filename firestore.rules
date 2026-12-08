@@ -149,14 +149,14 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    /* ---------- consecutivo de contratos: contadores/contrato-AAAA. Solo sube de uno en uno (nada se reinicia ni se borra). ---------- */
+    /* ---------- consecutivos: contadores/contrato-AAAA y contadores/comprobante-AAAA. Solo suben de uno en uno (nada se reinicia ni se borra). ---------- */
     match /contadores/{id} {
       allow read: if isAdmin();
-      allow create: if isAdmin() && id.matches('^contrato-[0-9]{4}$')
+      allow create: if isAdmin() && id.matches('^(contrato|comprobante)-[0-9]{4}$')
         && request.resource.data.keys().hasOnly(['n', 'year', 'updated_at'])
-        && request.resource.data.n == 1 && request.resource.data.year is int && 'contrato-' + string(request.resource.data.year) == id
+        && request.resource.data.n == 1 && request.resource.data.year is int && id.matches('^[a-z]+-' + string(request.resource.data.year) + '$')
         && request.resource.data.updated_at is string;
-      allow update: if isAdmin() && id.matches('^contrato-[0-9]{4}$')
+      allow update: if isAdmin() && id.matches('^(contrato|comprobante)-[0-9]{4}$')
         && request.resource.data.keys().hasOnly(['n', 'year', 'updated_at'])
         && request.resource.data.n == resource.data.n + 1 && request.resource.data.year == resource.data.year
         && request.resource.data.updated_at is string;
@@ -181,6 +181,27 @@ service cloud.firestore {
       }
       allow read: if isAdmin();
       allow create: if isAdmin() && validContrato(request.resource.data);
+      allow update, delete: if false;
+    }
+
+    /* ---------- comprobantes de pago CP-AAAA-NNN: inmutables, uno por pago (su id es el id del pago), ligados al consecutivo ---------- */
+    match /comprobantes/{id} {
+      function validComprobante(d) {
+        return d.keys().hasOnly(['number', 'seq', 'year', 'pago_id', 'cliente_id', 'instalacion_id', 'product', 'date', 'data', 'by', 'created_at'])
+          && d.keys().hasAll(['number', 'seq', 'year', 'pago_id', 'cliente_id', 'instalacion_id', 'product', 'date', 'data', 'by', 'created_at'])
+          && d.pago_id == id
+          && d.product in ['hotelex', 'scrum', 'vertice', 'web']
+          && d.seq is int && d.seq >= 1 && d.year is int && d.year >= 2020 && d.year <= 2100
+          && d.number is string && d.number.matches('^CP-[0-9]{4}-[0-9]{3,}$') && d.number.matches('^CP-' + string(d.year) + '-.*')
+          && reqStr(d, 'cliente_id', 1, 40) && reqStr(d, 'instalacion_id', 1, 40)
+          && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && d.data is map && d.data.keys().hasAll(['titulo', 'numero', 'emisor', 'cliente', 'concepto', 'valor', 'pie']) && d.data.numero == d.number
+          && reqStr(d, 'by', 1, 120) && d.created_at is string && d.created_at.size() == 19
+          && exists(/databases/$(database)/documents/pagos/$(d.pago_id))
+          && getAfter(/databases/$(database)/documents/contadores/$('comprobante-' + string(d.year))).data.n == d.seq;
+      }
+      allow read: if isAdmin();
+      allow create: if isAdmin() && validComprobante(request.resource.data);
       allow update, delete: if false;
     }
 

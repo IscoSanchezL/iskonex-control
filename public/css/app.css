@@ -101,6 +101,7 @@ label.chk { display: flex; gap: 8px; align-items: center; font-weight: 500; colo
 .hoja p { margin: 0 0 8px; text-align: justify; } .hoja p.aviso { text-align: center; font-size: 1.05rem; } .hoja p.muted { color: #555; font-size: .85rem; }
 .hoja table { width: 100%; border-collapse: collapse; margin: 10px 0; page-break-inside: avoid; } .hoja th, .hoja td { border: 1px solid #999; padding: 6px 8px; text-align: left; vertical-align: top; }
 .hoja thead th { background: #eee; } .hoja hr { border: 0; border-top: 1px solid #999; margin: 18px 0; }
+.hoja p.pie, .hoja p.leyenda { text-align: center; } .hoja p.pie { margin-top: 18px; border-top: 1px solid #999; padding-top: 8px; font-size: .9rem; }
 .hoja h2, .hoja h1 { break-after: avoid; } .hoja p { orphans: 3; widows: 3; }
 textarea.ficha { width: 100%; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; word-break: break-all; }
 .modgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 4px 12px; }

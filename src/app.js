@@ -4,8 +4,10 @@ import { leerLicenciaHotel, aplicarLicenciaHotel } from './licencia.js';
 import PLANTILLA from '../docs/plantilla-contrato-hotelex.md';
 import { mostrarHoja } from './hoja.js';
 import { fichaDe } from './ficha.js';
-import { datosFaltantes, variablesContrato, rellenarPlantilla, mdAHtml, comprobanteHtml } from './contrato.js';
-import { esAdmin, cargarTodo, guardarCliente, guardarInstalacion, pagosDe, pagosDelMes, guardarEmisor, generarContrato, contratosDe, registrarPago, registrarPagoWeb } from './data.js';
+import { datosFaltantes, variablesContrato, rellenarPlantilla, mdAHtml } from './contrato.js';
+import { faltantesComprobante, armarComprobante, comprobanteHtml } from './comprobante.js';
+import { PREFIJO_COMPROBANTE } from './textos.js';
+import { esAdmin, cargarTodo, guardarCliente, guardarInstalacion, pagosDe, pagosDelMes, guardarEmisor, generarContrato, contratosDe, leerComprobante, generarComprobante, registrarPago, registrarPagoWeb } from './data.js';
 import { PRODUCTS, PRODUCT_KEYS, CYCLES, STAGES, METHODS, DEFAULT_GRACE, estado, needsCollection, isLive, resumen, cop, today, cleanCliente, cleanInstalacion, cleanPago, cleanPagoWeb, cleanEmisor, HOTELEX_PLANS, MODULES, MODULE_KEYS, DELIVERY, planDefaults, mensajeCobro, resumenMes, aCsv, filasPagos, filasCartera, isMonth, sincronia, SINCRONIA, stageLabel, stageOptions, saldoWeb, WEB_KINDS, suggestPayment, paymentBase, addMonths } from './modelo.js';
 import { esc, $, $$, toast, modal, field, area, select, check, formData, badge, chip } from './ui.js';
 
@@ -399,11 +401,22 @@ function abrirContrato(inst) {
     mostrarHoja({ title: k.number, html: mdAHtml(k.text), color: PRODUCTS.hotelex.color });
   });
 }
-document.addEventListener('click', (e) => {
-  const b = e.target.closest('[data-comprobante]'); if (!b) return;
-  const x = S.pagoMap[b.dataset.comprobante]; if (!x) return;
-  mostrarHoja({ title: 'Comprobante de pago', html: comprobanteHtml(x, S.instalaciones.find((i) => i.id === x.instalacion_id), cli(x.cliente_id), S.emisor) });
-});
+/** Comprobante de un pago ya registrado: si ya existe lo muestra; si no, valida los datos y lo genera con su consecutivo (queda inmutable). */
+async function abrirComprobante(pagoId) {
+  const pago = S.pagoMap[pagoId]; if (!pago) return;
+  try {
+    let k = await leerComprobante(pagoId);
+    if (!k) {
+      const inst = S.instalaciones.find((i) => i.id === pago.instalacion_id), c = cli(pago.cliente_id), faltan = faltantesComprobante(S.emisor, c, pago);
+      if (faltan.length) { toast(`Faltan datos para el comprobante: ${faltan.join('; ')}.`, true); return; }
+      if (!confirm('Se genera el comprobante con su número consecutivo. Queda registrado y no se puede editar ni borrar. ¿Continuar?')) return;
+      k = await generarComprobante({ year: Number(today().slice(0, 4)), pago, by: S.user.email, prefijo: PREFIJO_COMPROBANTE, armar: (numero) => armarComprobante({ pago, inst, cliente: c, emisor: S.emisor, numero }) });
+      toast(`Comprobante ${k.number} generado`);
+    }
+    mostrarHoja({ title: k.number, html: comprobanteHtml(k.data) });
+  } catch (e) { toast(e.code === 'permission-denied' ? 'Firestore rechazó la operación (reglas sin publicar).' : (e.message || String(e)), true); }
+}
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-comprobante]'); if (b) abrirComprobante(b.dataset.comprobante); });
 
 async function enviar(btn, m, fn) {
   const box = $('.err', m.el); box.hidden = true; btn.disabled = true;

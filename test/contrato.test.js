@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { cleanInstalacion, cleanEmisor, cleanCliente, cleanDelivery, planDefaults, precioEnterprise, HOTELEX_PLANS, DELIVERY, MODULE_KEYS } from '../src/modelo.js';
-import { letras, valorLetras, fechaLetras, fechaCorta, datosFaltantes, variablesContrato, rellenarPlantilla, mdAHtml, comprobanteHtml, AVISO_COMPROBANTE } from '../src/contrato.js';
+import { letras, valorLetras, fechaLetras, fechaCorta, datosFaltantes, variablesContrato, rellenarPlantilla, mdAHtml } from '../src/contrato.js';
 import { contenidoFicha, codificarFicha, decodificarFicha, fichaDe, validarFicha } from '../src/ficha.js';
 
 const PLANTILLA = readFileSync(new URL('../docs/plantilla-contrato-hotelex.md', import.meta.url), 'utf8');
@@ -112,9 +112,4 @@ test('ficha: rechaza lo que Hotelex rechazaría', () => {
 test('ficha: tras un pago el nuevo vencimiento sale en la ficha', () => {
   const antes = contenidoFicha(inst()), despues = contenidoFicha({ ...inst(), valid_until: '2027-02-20' });
   assert.deepEqual([antes.valid_until, despues.valid_until, despues.lock_from], ['2027-01-20', '2027-02-20', '2027-02-27']);
-});
-test('comprobante: dice que no es factura electrónica y trae los datos del pago', () => {
-  const h = comprobanteHtml({ date: '2026-12-08', amount: 240000, method: 'transfer', reference: 'TRF-123', months: 1, period_from: '2027-01-20', period_to: '2027-02-20' }, inst(), cliente, emisor);
-  for (const t of [AVISO_COMPROBANTE, 'Hotel Ficticio SAS', 'Licencia Hotelex', '20 de enero de 2027 al 20 de febrero de 2027', '240.000 COP', 'Transferencia', 'TRF-123', '8 de diciembre de 2026']) assert.ok(h.includes(t), t);
-  assert.ok(comprobanteHtml({ date: '2026-12-08', amount: 100, method: 'cash', kind: 'anticipo' }, { name: 'Sitio', product: 'web' }, cliente, emisor).includes('Anticipo'));
 });

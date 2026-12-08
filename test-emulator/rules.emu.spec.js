@@ -200,3 +200,32 @@ no('consecutivo: no retrocede', () => updateDoc(nom(dueno(), 'contadores', 'cont
 no('consecutivo: un id raro no se crea', () => setDoc(nom(dueno(), 'contadores', 'otro'), ctr(2031, 1)));
 no('consecutivo: el año debe coincidir con el id', () => setDoc(nom(dueno(), 'contadores', 'contrato-2040'), ctr(2041, 1)));
 no('consecutivo: otra cuenta NO lo lee', () => getDoc(nom(ctx(OTRO), 'contadores', 'contrato-2031')));
+
+/* ---------- comprobantes de pago CP-AAAA-NNN ---------- */
+const cdata = (num) => ({ titulo: 'Comprobante de pago', numero: num, emitido: '2026-12-09', emisor: { nombre: 'Emisor de Prueba' }, leyenda_emisor: 'No responsable de IVA', cliente: { nombre: 'X', nit: '1' }, concepto: 'Licencia Hotelex', valor: 239000, pie: 'No responsable de IVA. No es factura electrónica de venta' });
+const comp = (year, seq, o = {}) => { const number = `CP-${year}-${String(seq).padStart(3, '0')}`; return { number, seq, year, pago_id: 'p1', cliente_id: 'c1', instalacion_id: 'i1', product: 'hotelex', date: '2026-12-08', data: cdata(number), by: DUENO, created_at: TS, ...o }; };
+const emitirCp = (db, year, n, seq, kid, o = {}) => { const b = writeBatch(db); b.set(nom(db, 'contadores', `comprobante-${year}`), ctr(year, n)); b.set(nom(db, 'comprobantes', kid), comp(year, seq, { pago_id: kid, ...o })); return b.commit(); };
+no('comprobante: sin mover el consecutivo no se crea', () => setDoc(nom(dueno(), 'comprobantes', 'p1'), comp(2032, 1)));
+no('comprobante: el primero debe llevar el consecutivo en 1', () => emitirCp(dueno(), 2032, 2, 2, 'p1'));
+no('comprobante: el número no puede no coincidir con el consecutivo', () => emitirCp(dueno(), 2032, 1, 5, 'p1'));
+no('comprobante: el número debe ser CP-AAAA-NNN del mismo año', () => emitirCp(dueno(), 2032, 1, 1, 'p1', { number: 'CP-2031-001', data: cdata('CP-2031-001') }));
+no('comprobante: con prefijo de otro documento (CTR)', () => emitirCp(dueno(), 2032, 1, 1, 'p1', { number: 'CTR-2032-001', data: cdata('CTR-2032-001') }));
+no('comprobante: el id debe ser el del pago', () => { const db = dueno(), b = writeBatch(db); b.set(nom(db, 'contadores', 'comprobante-2032'), ctr(2032, 1)); b.set(nom(db, 'comprobantes', 'otro-id'), comp(2032, 1)); return b.commit(); });
+no('comprobante: de un pago que no existe', () => emitirCp(dueno(), 2032, 1, 1, 'no-existe'));
+no('comprobante: el número impreso debe coincidir con el guardado', () => emitirCp(dueno(), 2032, 1, 1, 'p1', { data: cdata('CP-2032-009') }));
+no('comprobante: con un campo inventado', () => emitirCp(dueno(), 2032, 1, 1, 'p1', { borrador: true }));
+no('comprobante: otra cuenta NO puede emitirlo', () => emitirCp(ctx(OTRO), 2032, 1, 1, 'p1'));
+ok('comprobante: el primero del año, ligado al consecutivo y a un pago existente', () => emitirCp(dueno(), 2032, 1, 1, 'p1'));
+no('comprobante: un pago no tiene dos comprobantes', () => { const db = dueno(), b = writeBatch(db); b.update(nom(db, 'contadores', 'comprobante-2032'), { n: 2, updated_at: TS }); b.set(nom(db, 'comprobantes', 'p1'), comp(2032, 2)); return b.commit(); });
+ok('comprobante: el dueño lo lee', () => getDoc(nom(dueno(), 'comprobantes', 'p1')));
+no('comprobante: otra cuenta NO lo lee', () => getDoc(nom(ctx(OTRO), 'comprobantes', 'p1')));
+no('comprobante: un visitante NO lo lee', () => getDoc(nom(env.unauthenticatedContext().firestore(), 'comprobantes', 'p1')));
+no('comprobante: no se edita', () => updateDoc(nom(dueno(), 'comprobantes', 'p1'), { by: 'otro@x.com' }));
+no('comprobante: no se borra', () => deleteDoc(nom(dueno(), 'comprobantes', 'p1')));
+ok('consecutivo de comprobantes: sube de uno en uno', () => updateDoc(nom(dueno(), 'contadores', 'comprobante-2032'), { n: 2, updated_at: TS }));
+no('consecutivo de comprobantes: no salta', () => updateDoc(nom(dueno(), 'contadores', 'comprobante-2032'), { n: 5, updated_at: TS }));
+no('consecutivo de comprobantes: no retrocede', () => updateDoc(nom(dueno(), 'contadores', 'comprobante-2032'), { n: 1, updated_at: TS }));
+no('consecutivo de comprobantes: no se borra', () => deleteDoc(nom(dueno(), 'contadores', 'comprobante-2032')));
+no('consecutivo: el año debe coincidir con el id (comprobante)', () => setDoc(nom(dueno(), 'contadores', 'comprobante-2040'), ctr(2041, 1)));
+ok('el consecutivo de contratos sigue funcionando', () => emitir(dueno(), 2033, 1, 1, 'k33'));
+

@@ -1,6 +1,6 @@
 // Contrato de licencia de Hotelex y comprobante de pago: funciones puras (sin Firebase) que usan la pantalla y las pruebas.
 // El texto legal vive en docs/plantilla-contrato-hotelex.md y NO se modifica aquí: solo se reemplazan variables y se resuelven los bloques [[SI …]].
-import { HOTELEX_PLANS, MODULES, MODULE_KEYS, METHODS, cop, today, isIso } from './modelo.js';
+import { HOTELEX_PLANS, MODULES, MODULE_KEYS, today, isIso } from './modelo.js';
 import { esc } from './ui.js';
 
 /* ---------- números y fechas en letras ---------- */
@@ -101,18 +101,4 @@ export function mdAHtml(md) {
     else out.push(`<p>${inline(l)}</p>`);
   }
   return out.join('\n');
-}
-
-/* ---------- comprobante de pago ---------- */
-export const AVISO_COMPROBANTE = 'Comprobante de pago. No es factura electrónica';
-/** Hoja del comprobante: cliente, concepto, periodo cubierto, valor, medio, referencia y fecha. */
-export function comprobanteHtml(pago, inst, cliente, emisor) {
-  const concepto = pago.kind ? ({ anticipo: 'Anticipo', abono: 'Abono', saldo: 'Saldo a la entrega' }[pago.kind] || pago.kind) : `Licencia ${inst?.product === 'hotelex' ? 'Hotelex' : ''}`.trim();
-  const periodo = pago.period_from ? `${fechaCorta(pago.period_from)} al ${fechaCorta(pago.period_to)} (${pago.months} ${pago.months === 1 ? 'mes' : 'meses'})` : 'No aplica';
-  const fila = (k, v) => `<tr><th>${esc(k)}</th><td>${esc(v) || '&nbsp;'}</td></tr>`;
-  return `<h1>Comprobante de pago</h1><p class="aviso"><b>${esc(AVISO_COMPROBANTE)}</b></p>
-    <table><tbody>${fila('Recibido de', cliente?.name || '')}${fila('NIT o documento', cliente?.tax_id || '')}${fila('Concepto', `${concepto} · ${inst?.name || ''}`)}${fila('Periodo cubierto', periodo)}
-    ${fila('Valor', `${cop(pago.amount)} COP`)}${fila('Medio de pago', METHODS[pago.method] || pago.method)}${fila('Referencia', pago.reference || '')}${fila('Fecha del pago', fechaCorta(pago.date))}</tbody></table>
-    <p>Emitido por ${esc(emisor?.name || 'ISKONEX')}${emisor?.doc ? `, C.C. ${esc(emisor.doc)}` : ''} (ISKONEX)${emisor?.city ? `, ${esc(emisor.city)}` : ''}.</p>
-    <p class="muted">Documento interno de control. El documento definitivo lo define el contador del emisor.</p>`;
 }
