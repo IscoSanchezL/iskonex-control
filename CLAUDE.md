@@ -25,7 +25,7 @@ Consola privada del dueño de ISKONEX (`control.iskonex.com`). Una sola platafor
 - Cabeceras estrictas y `noindex` (`scripts/build.mjs`).
 
 ## Comandos
-- `npm test` (modelo, 16) · `npm run test:emulator` (reglas, 63) · interfaz: `npm run emulators`, `npm run seed:emulator` (resembrar antes de cada corrida), `npm run build:emulator && node scripts/serve.mjs dist-emulator 5174`, `node test-ui/control.cjs` (30 pasos).
+- `npm test` (modelo, 14) · `npm run test:emulator` (reglas, 63) · interfaz: `npm run emulators`, `npm run seed:emulator` (resembrar antes de cada corrida), `npm run build:emulator && node scripts/serve.mjs dist-emulator 5174`, `node test-ui/control.cjs` (30 pasos).
 - Si cambia `firestore.rules`: el dueño debe publicarlas en la consola ANTES de subir el código que las usa (Cloudflare despliega al subir a `main`).
 - Producción: `npm run build` exige la variable `FIREBASE_CONFIG` (JSON de la app web de `iskonex-control`); Cloudflare Workers Builds publica con `npx wrangler deploy`.
 

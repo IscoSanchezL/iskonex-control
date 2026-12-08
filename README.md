@@ -1,6 +1,6 @@
 # ISKONEX Control
 
-Consola privada para administrar clientes y productos de ISKONEX (Hotelex, Scrum, Vértice). Ver `CLAUDE.md` para el contexto completo.
+Consola privada para administrar clientes y productos de ISKONEX (Hotelex, Scrum, Vértice, Web). Ver `CLAUDE.md` para el contexto completo.
 
 ## Puesta en marcha (una vez)
 1. Firebase `iskonex-control`: activar Authentication con Google y crear Firestore (modo producción).
