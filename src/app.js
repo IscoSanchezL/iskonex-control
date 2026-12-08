@@ -1,0 +1,202 @@
+// ISKONEX Control · una sola consola para todos los clientes e instalaciones (Hotelex, Scrum, Vértice).
+import { auth, EMULATOR, loginGoogle, loginEmulador, signOut, onAuthStateChanged } from './firebase.js';
+import { esAdmin, cargarTodo, guardarCliente, guardarInstalacion } from './data.js';
+import { PRODUCTS, PRODUCT_KEYS, CYCLES, DEFAULT_GRACE, estado, needsCollection, resumen, cop, cleanCliente, cleanInstalacion } from './modelo.js';
+import { esc, $, $$, toast, modal, field, area, select, check, formData, badge, chip } from './ui.js';
+
+const S = { user: null, clientes: [], instalaciones: [], q: '', menu: false, msg: '' };
+const app = $('#app');
+const cli = (id) => S.clientes.find((c) => c.id === id);
+const route = () => { const h = location.hash.replace(/^#\/?/, '').split('/'); return h[0] === 'p' && PRODUCTS[h[1]] ? { page: 'p', p: h[1] } : { page: h[0] === 'clientes' ? 'clientes' : 'resumen' }; };
+
+/* ---------- tema ---------- */
+const theme = () => { try { return localStorage.getItem('control-theme'); } catch { return null; } };
+const setTheme = (t) => { document.documentElement.dataset.theme = t; try { localStorage.setItem('control-theme', t); } catch { /* sin almacenamiento */ } };
+if (theme()) document.documentElement.dataset.theme = theme();
+
+/* ---------- entrada ---------- */
+function renderLogin(msg = '') {
+  app.innerHTML = `<div class="login"><div class="card">
+    <div><img class="logo light" src="/img/logo.png" alt="ISKONEX"><img class="logo dark" src="/img/logo-blanco.png" alt="ISKONEX"></div>
+    <h1>Control</h1><p class="muted">Consola privada de ISKONEX: clientes, productos y cobros.</p>
+    ${msg ? `<div class="err" role="alert">${esc(msg)}</div>` : ''}
+    <button class="btn primary" data-act="login">Entrar con Google</button></div></div>`;
+}
+
+onAuthStateChanged(auth, async (u) => {
+  if (!u) { S.user = null; renderLogin(S.msg); S.msg = ''; return; }
+  if (!(await esAdmin(u.email))) { S.msg = `La cuenta ${u.email} no está autorizada en Control.`; await signOut(auth); return; }
+  S.user = u;
+  try { Object.assign(S, await cargarTodo()); } catch (e) { S.msg = 'No se pudieron cargar los datos: ' + (e.message || e); await signOut(auth); return; }
+  if (!location.hash) location.hash = '#/resumen';
+  render();
+});
+window.addEventListener('hashchange', () => { S.menu = false; S.q = ''; if (S.user) render(); });
+if (EMULATOR) window.__emuGoogleLogin = (email) => loginEmulador(email);
+
+/* ---------- pantallas ---------- */
+const instOf = (cid) => S.instalaciones.filter((i) => i.cliente_id === cid);
+const count = (k) => S.instalaciones.filter((i) => i.product === k && i.active).length;
+
+function nav(r) {
+  const a = (href, on, inner, pc = '') => `<a href="${href}" class="${on ? 'on' : ''}" ${pc ? `style="--pc:${pc}"` : ''}>${inner}</a>`;
+  return `<nav class="nav" aria-label="Principal">
+    ${a('#/resumen', r.page === 'resumen', '📊 Resumen')}${a('#/clientes', r.page === 'clientes', `👥 Clientes <span class="n">${S.clientes.filter((c) => c.active).length}</span>`)}
+    <div class="sec">Productos</div>
+    ${PRODUCT_KEYS.map((k) => { const p = PRODUCTS[k]; return a(`#/p/${k}`, r.page === 'p' && r.p === k, `<span class="dot"></span>${p.icon} ${p.name}<span class="n">${count(k)}</span>`, p.color); }).join('')}</nav>`;
+}
+
+function render() {
+  if (!S.user) return;
+  const r = route();
+  const pc = r.page === 'p' ? PRODUCTS[r.p].color : 'var(--primary)';
+  const body = r.page === 'resumen' ? vResumen() : r.page === 'clientes' ? vClientes() : vProducto(r.p);
+  app.innerHTML = `<div class="shell" style="--pc:${pc}">
+    <aside class="side${S.menu ? ' open' : ''}"><div class="brand"><img class="logo light" src="/img/logo.png" alt="ISKONEX"><img class="logo dark" src="/img/logo-blanco.png" alt="ISKONEX"><small>CONTROL</small></div>
+      ${nav(r)}<div class="who"><div class="muted">${esc(S.user.email)}</div><button class="btn sm" data-act="theme">🌓 Tema</button> <button class="btn sm" data-act="logout">Salir</button></div></aside>
+    <div class="main"><div class="top"><button class="btn menu-btn icon-btn" data-act="menu" aria-label="Menú">☰</button><h1>${esc(titulo(r))}</h1><span class="spacer"></span></div>
+    <main class="content">${body}</main></div></div>`;
+  const s = $('[data-q]'); if (s) { s.value = S.q; }
+}
+const titulo = (r) => (r.page === 'resumen' ? 'Resumen' : r.page === 'clientes' ? 'Clientes' : `${PRODUCTS[r.p].icon} ${PRODUCTS[r.p].name}`);
+
+function vResumen() {
+  const R = resumen(S.instalaciones);
+  const cobrar = S.instalaciones.map((i) => ({ i, e: estado(i) })).filter((x) => needsCollection(x.e)).sort((a, b) => (a.e.days ?? -999) - (b.e.days ?? -999));
+  return `<div class="stack">
+    <div class="grid g4">
+      <div class="card stat"><span class="v">${R.all.active}</span><span class="l">Instalaciones activas</span></div>
+      <div class="card stat"><span class="v">${cop(R.all.mrr)}</span><span class="l">Ingreso mensual recurrente</span></div>
+      <div class="card stat"><span class="v">${R.all.due}</span><span class="l">Por vencer o en gracia</span></div>
+      <div class="card stat"><span class="v">${R.all.locked}</span><span class="l">Bloqueadas o suspendidas</span></div></div>
+    <div class="grid g3">${PRODUCT_KEYS.map((k) => { const p = PRODUCTS[k], r = R[k];
+      return `<a class="card pcard" href="#/p/${k}" style="--pc:${p.color};color:inherit;text-decoration:none"><div class="head"><span class="ico">${p.icon}</span><h2>${p.name}</h2><span class="spacer"></span><span class="muted">${esc(p.units)}</span></div>
+        <div class="row wrap"><div class="stat"><span class="v">${r.active}</span><span class="l">activos</span></div><div class="spacer"></div><div class="stat right"><span class="v">${cop(r.mrr)}</span><span class="l">al mes</span></div></div>
+        <p class="muted">${r.due} por vencer · ${r.locked} bloqueados</p></a>`; }).join('')}</div>
+    <div class="card"><div class="head"><h2>Para cobrar</h2><span class="muted">Vencen en 7 días, están en gracia, bloqueadas o suspendidas</span></div>
+      ${cobrar.length ? `<div class="table-wrap"><table class="rt"><thead><tr><th>Producto</th><th>Instalación</th><th>Cliente</th><th>Vence</th><th>Estado</th><th class="right">Precio</th></tr></thead><tbody>${cobrar.map(({ i, e }) => filaCobro(i, e)).join('')}</tbody></table></div>` : '<div class="empty">Nada por cobrar por ahora 🎉</div>'}</div></div>`;
+}
+function filaCobro(i, e) {
+  const p = PRODUCTS[i.product], c = cli(i.cliente_id);
+  return `<tr class="click" data-act="edit-inst" data-id="${i.id}"><td data-l="Producto">${chip(p)}</td><td data-l="${esc(p.unit)}"><b>${esc(i.name)}</b></td><td data-l="Cliente">${esc(c?.name || '—')}<br><small>${esc(c?.owner_phone || '')}</small></td><td data-l="Vence">${esc(i.valid_until || '—')}</td><td data-l="Estado">${badge(e)}</td><td data-l="Precio" class="right">${cop(i.price)}</td></tr>`;
+}
+
+function vClientes() {
+  const q = S.q.trim().toLowerCase();
+  const list = S.clientes.filter((c) => !q || [c.name, c.owner_name, c.owner_email, c.email, c.tax_id, ...instOf(c.id).map((i) => i.name)].join(' ').toLowerCase().includes(q));
+  return `<div class="row wrap" style="margin-bottom:14px"><input class="search" data-q placeholder="Buscar cliente, dueño, correo o instalación…" aria-label="Buscar" value="${esc(S.q)}"><span class="spacer"></span><button class="btn primary" data-act="new-cli">+ Nuevo cliente</button></div>
+    <div class="card"><div class="table-wrap" id="tabla-clientes">${tablaClientes(list)}</div></div>`;
+}
+function tablaClientes(list) {
+  if (!list.length) return '<div class="empty">Sin clientes todavía. Cree el primero con «Nuevo cliente».</div>';
+  return `<table class="rt"><thead><tr><th>Cliente</th><th>Propietario</th><th>Contacto</th><th>Productos</th></tr></thead><tbody>${list.map((c) => {
+    const ins = instOf(c.id).filter((i) => i.active);
+    return `<tr class="click" data-act="ficha" data-id="${c.id}"><td data-l="Cliente"><b>${esc(c.name)}</b>${c.active ? '' : ' <span class="badge">Inactivo</span>'}<br><small>${esc(c.city || '')}</small></td>
+      <td data-l="Propietario">${esc(c.owner_name || '—')}<br><small>${esc(c.owner_email || '')}${c.owner_phone ? ' · ' + esc(c.owner_phone) : ''}</small></td>
+      <td data-l="Contacto">${esc(c.email || '—')}<br><small>${esc(c.phone || '')}</small></td>
+      <td data-l="Productos">${ins.length ? ins.map((i) => chip(PRODUCTS[i.product]).replace('</span>', ` · ${esc(i.name)}</span>`)).join(' ') : '<span class="muted">—</span>'}</td></tr>`; }).join('')}</tbody></table>`;
+}
+
+function vProducto(k) {
+  const p = PRODUCTS[k], R = resumen(S.instalaciones)[k];
+  const q = S.q.trim().toLowerCase();
+  const list = S.instalaciones.filter((i) => i.product === k && (!q || [i.name, i.domain, i.project, cli(i.cliente_id)?.name].join(' ').toLowerCase().includes(q)));
+  return `<div class="pband"><span class="ico">${p.icon}</span><div><h1>${p.name}</h1><p>${esc(p.hint)} · ${R.active} ${esc(p.units.toLowerCase())} activos · ${cop(R.mrr)} al mes</p></div><span class="spacer"></span><button class="btn" data-act="new-inst" data-p="${k}">+ Nuevo ${esc(p.unit.toLowerCase())}</button></div>
+    <div class="row wrap" style="margin-bottom:14px"><input class="search" data-q placeholder="Buscar ${esc(p.unit.toLowerCase())}, cliente o dirección…" aria-label="Buscar" value="${esc(S.q)}"></div>
+    <div class="card"><div class="table-wrap" id="tabla-inst">${tablaInst(list, p)}</div></div>`;
+}
+function tablaInst(list, p) {
+  if (!list.length) return `<div class="empty">Sin ${esc(p.units.toLowerCase())} registrados.</div>`;
+  return `<table class="rt"><thead><tr><th>${esc(p.unit)}</th><th>Cliente</th><th>Plan</th><th>Dirección / proyecto</th><th>Vence</th><th>Estado</th><th class="right">Precio</th></tr></thead><tbody>${list.map((i) => {
+    const e = estado(i), c = cli(i.cliente_id);
+    return `<tr class="click" data-act="edit-inst" data-id="${i.id}"><td data-l="${esc(p.unit)}"><b>${esc(i.name)}</b></td><td data-l="Cliente">${esc(c?.name || '—')}<br><small>${esc(c?.owner_name || '')}</small></td><td data-l="Plan">${esc(i.plan)}</td>
+      <td data-l="Dirección">${esc(i.domain || '—')}<br><small>${esc(i.project || '')}</small></td><td data-l="Vence">${esc(i.valid_until || '—')}</td><td data-l="Estado">${badge(e)}</td><td data-l="Precio" class="right">${cop(i.price)}<br><small>${CYCLES[i.billing_cycle]}</small></td></tr>`; }).join('')}</tbody></table>`;
+}
+
+/* ---------- ventanas ---------- */
+function fichaCliente(id) {
+  const c = cli(id); if (!c) return;
+  const ins = instOf(id);
+  const kv = (k, v) => `<dt>${k}</dt><dd>${v ? esc(v) : '<span class="muted">—</span>'}</dd>`;
+  const m = modal({ title: c.name, wide: true, body: `
+    <dl class="kv">${kv('NIT / documento', c.tax_id)}${kv('Propietario', c.owner_name)}${kv('Correo propietario', c.owner_email)}${kv('Teléfono propietario', c.owner_phone)}${kv('Correo de contacto', c.email)}${kv('Teléfono de contacto', c.phone)}${kv('Ciudad', c.city)}${kv('Notas', c.notes)}</dl>
+    ${PRODUCT_KEYS.map((k) => { const p = PRODUCTS[k], l = ins.filter((i) => i.product === k);
+      return `<div class="card pcard" style="--pc:${p.color}"><div class="head"><span class="ico">${p.icon}</span><h3>${p.name}</h3><span class="spacer"></span><button class="btn sm" data-new="${k}">+ ${esc(p.unit)}</button></div>
+        ${l.length ? l.map((i) => `<div class="row wrap" style="padding:4px 0"><a href="#" data-edit="${i.id}"><b>${esc(i.name)}</b></a><span class="muted">${esc(i.plan)}</span><span class="spacer"></span>${badge(estado(i))}</div>`).join('') : `<span class="muted">Sin ${esc(p.units.toLowerCase())}.</span>`}</div>`; }).join('')}`,
+    footer: '<button class="btn" data-edit-cli>Editar cliente</button>' });
+  m.el.addEventListener('click', (e) => {
+    const n = e.target.closest('[data-new]'), ed = e.target.closest('[data-edit]');
+    if (n) { m.close(); formInst({ product: n.dataset.new, cliente_id: id }); }
+    else if (ed) { e.preventDefault(); m.close(); formInst(S.instalaciones.find((i) => i.id === ed.dataset.edit)); }
+    else if (e.target.closest('[data-edit-cli]')) { m.close(); formCliente(c); }
+  });
+}
+
+function formCliente(c = null) {
+  const v = c || { active: true };
+  const m = modal({ title: c ? 'Editar cliente' : 'Nuevo cliente', body: `<form class="form" novalidate>
+    ${field('Nombre del cliente (quien paga) *', 'name', v.name, { full: true })}${field('NIT o documento', 'tax_id', v.tax_id)}${field('Ciudad', 'city', v.city)}
+    ${field('Nombre del propietario', 'owner_name', v.owner_name)}${field('Correo del propietario', 'owner_email', v.owner_email, { type: 'email' })}${field('Teléfono del propietario', 'owner_phone', v.owner_phone, { type: 'tel' })}<span></span>
+    ${field('Correo de contacto', 'email', v.email, { type: 'email' })}${field('Teléfono de contacto', 'phone', v.phone, { type: 'tel' })}
+    ${area('Notas', 'notes', v.notes)}${c ? check('Cliente activo', 'active', v.active) : ''}<div class="err full" hidden></div></form>`,
+    footer: '<button class="btn" data-x2>Cancelar</button><button class="btn primary" data-save>Guardar</button>' });
+  $('[data-x2]', m.el).onclick = m.close;
+  $('[data-save]', m.el).onclick = (ev) => enviar(ev.target, m, async () => {
+    const o = formData(m.el); if (!c) o.active = true;
+    const saved = await guardarCliente(cleanCliente(o), c);
+    S.clientes = [...S.clientes.filter((x) => x.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name, 'es'));
+    toast('Cliente guardado'); m.close(); render();
+  });
+}
+
+function formInst(i = null) {
+  const nuevo = !i?.id; const p = PRODUCTS[i.product]; const v = { billing_cycle: 'monthly', grace_days: DEFAULT_GRACE, active: true, suspended: false, price: '', plan: p.plans[0][0], ...i };
+  const activos = S.clientes.filter((c) => c.active || c.id === v.cliente_id);
+  if (!activos.length) { toast('Primero cree un cliente.', true); return; }
+  const m = modal({ title: nuevo ? `Nuevo ${p.unit.toLowerCase()} · ${p.name}` : `${p.unit}: ${v.name}`, wide: true, color: p.color, body: `<form class="form" novalidate>
+    <datalist id="planes">${p.plans.map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join('')}</datalist>
+    ${nuevo ? select('Cliente *', 'cliente_id', [['', 'Elija…'], ...activos.map((c) => [c.id, c.name])], v.cliente_id, true) : `<div class="full muted">Cliente: <b>${esc(cli(v.cliente_id)?.name || '')}</b></div>`}
+    ${field(`Nombre ${p.de} *`, 'name', v.name, { full: true })}
+    ${field('Plan', 'plan', v.plan, { list: 'planes' })}${select('Ciclo de cobro', 'billing_cycle', Object.entries(CYCLES), v.billing_cycle)}
+    ${field('Precio (COP)', 'price', v.price, { type: 'number', attrs: 'min="0" step="1" inputmode="numeric"' })}${field('Vence el', 'valid_until', v.valid_until, { type: 'date' })}
+    ${field('Días de gracia', 'grace_days', v.grace_days, { type: 'number', attrs: 'min="0" max="60"' })}${field('Dirección web', 'domain', v.domain, { attrs: `placeholder="${esc(p.domainHint)}"` })}
+    ${field('Proyecto de Firebase', 'project', v.project, { attrs: `placeholder="${esc(p.projectHint)}"` })}<span></span>
+    ${field(`Correo ${p.de}`, 'email', v.email, { type: 'email' })}${field(`Teléfono ${p.de}`, 'phone', v.phone, { type: 'tel' })}
+    ${check('Suspendida (bloqueo manual)', 'suspended', v.suspended)}${field('Motivo de la suspensión', 'suspended_reason', v.suspended_reason, { full: true })}
+    ${area('Notas', 'notes', v.notes)}${nuevo ? '' : check('Instalación activa', 'active', v.active)}<div class="err full" hidden></div></form>`,
+    footer: '<button class="btn" data-x2>Cancelar</button><button class="btn primary" data-save style="--pc:' + p.color + '">Guardar</button>' });
+  $('[data-x2]', m.el).onclick = m.close;
+  $('[data-save]', m.el).onclick = (ev) => enviar(ev.target, m, async () => {
+    const o = formData(m.el); o.product = i.product; if (!nuevo) o.cliente_id = v.cliente_id; else o.active = true;
+    const saved = await guardarInstalacion(cleanInstalacion(o), nuevo ? null : i);
+    S.instalaciones = [...S.instalaciones.filter((x) => x.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name, 'es'));
+    toast(`${p.unit} guardado`); m.close(); render();
+  });
+}
+
+/** Ejecuta el guardado mostrando el error dentro de la ventana, sin cerrarla. */
+async function enviar(btn, m, fn) {
+  const box = $('.err', m.el); box.hidden = true; btn.disabled = true;
+  try { await fn(); } catch (e) { box.textContent = e.code === 'permission-denied' ? 'Firestore rechazó el guardado (reglas).' : (e.message || String(e)); box.hidden = false; }
+  finally { btn.disabled = false; }
+}
+
+/* ---------- eventos ---------- */
+app.addEventListener('input', (e) => {
+  if (!e.target.matches('[data-q]')) return;
+  S.q = e.target.value; const r = route();
+  if (r.page === 'clientes') { const q = S.q.trim().toLowerCase(); $('#tabla-clientes').innerHTML = tablaClientes(S.clientes.filter((c) => !q || [c.name, c.owner_name, c.owner_email, c.email, c.tax_id, ...instOf(c.id).map((i) => i.name)].join(' ').toLowerCase().includes(q))); }
+  else if (r.page === 'p') { const p = PRODUCTS[r.p], q = S.q.trim().toLowerCase(); $('#tabla-inst').innerHTML = tablaInst(S.instalaciones.filter((i) => i.product === r.p && (!q || [i.name, i.domain, i.project, cli(i.cliente_id)?.name].join(' ').toLowerCase().includes(q))), p); }
+});
+app.addEventListener('click', async (e) => {
+  const t = e.target.closest('[data-act]'); if (!t) return;
+  const a = t.dataset.act;
+  if (a === 'login') { try { await loginGoogle(); } catch (err) { renderLogin(err.code === 'auth/popup-closed-by-user' ? '' : 'No se pudo iniciar sesión: ' + (err.message || err)); } }
+  else if (a === 'logout') await signOut(auth);
+  else if (a === 'menu') { S.menu = !S.menu; $('.side').classList.toggle('open', S.menu); }
+  else if (a === 'theme') setTheme((document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark' ? 'light' : 'dark');
+  else if (a === 'new-cli') formCliente();
+  else if (a === 'ficha') fichaCliente(t.dataset.id);
+  else if (a === 'new-inst') formInst({ product: t.dataset.p });
+  else if (a === 'edit-inst') formInst(S.instalaciones.find((i) => i.id === t.dataset.id));
+});

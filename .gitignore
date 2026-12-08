@@ -1,0 +1,5 @@
+node_modules
+dist
+dist-emulator
+*-debug.log
+firestore-debug.log

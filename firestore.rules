@@ -1,0 +1,95 @@
+rules_version = '2';
+
+// ISKONEX Control · reglas de seguridad de Firestore (proyecto iskonex-control).
+// Control es solo del dueño de ISKONEX: todo está denegado salvo para las cuentas listadas en `admins/`.
+//  - Entrar exige Google con correo verificado Y que el correo tenga su documento en admins/{correo}.
+//    Ese documento se crea A MANO en la consola de Firebase (ninguna pantalla ni regla puede crear administradores).
+//  - Nada se borra: un cliente o una instalación se «desactiva» (active=false). Los pagos son inmutables.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function mail() { return request.auth.token.email.lower(); }
+    function isAdmin() {
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && exists(/databases/$(database)/documents/admins/$(mail()));
+    }
+    function str(d, k, max) { return !(k in d) || (d[k] is string && d[k].size() <= max); }
+    function reqStr(d, k, min, max) { return d[k] is string && d[k].size() >= min && d[k].size() <= max; }
+    function dateOrEmpty(d, k) { return d[k] is string && (d[k] == '' || d[k].matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')); }
+
+    // Cada persona puede comprobar SI es administrador (la aplicación lo pregunta al entrar); nadie escribe aquí desde la aplicación.
+    match /admins/{email} {
+      allow get: if signedIn() && mail() == email;
+      allow list, write: if false;
+    }
+
+    /* ---------- clientes: quien paga (dueño, correo, teléfono) ---------- */
+    match /clientes/{id} {
+      function validCliente(d) {
+        return d.keys().hasOnly(['name', 'tax_id', 'owner_name', 'owner_email', 'owner_phone', 'email', 'phone', 'city', 'notes', 'active', 'created_at', 'updated_at'])
+          && d.keys().hasAll(['name', 'active', 'created_at'])
+          && reqStr(d, 'name', 1, 120)
+          && str(d, 'tax_id', 30) && str(d, 'owner_name', 100) && str(d, 'owner_email', 120) && str(d, 'owner_phone', 30)
+          && str(d, 'email', 120) && str(d, 'phone', 30) && str(d, 'city', 60) && str(d, 'notes', 1000)
+          && d.active is bool && d.created_at is string && d.created_at.size() == 19;
+      }
+      allow read: if isAdmin();
+      allow create: if isAdmin() && validCliente(request.resource.data);
+      allow update: if isAdmin() && validCliente(request.resource.data) && request.resource.data.created_at == resource.data.created_at;
+      allow delete: if false;
+    }
+
+    /* ---------- instalaciones: un hotel (Hotelex), una empresa (Scrum) o un negocio (Vértice) de un cliente ---------- */
+    match /instalaciones/{id} {
+      function validInst(d) {
+        return d.keys().hasOnly(['cliente_id', 'product', 'name', 'domain', 'project', 'plan', 'billing_cycle', 'price', 'valid_until', 'grace_days',
+                                 'email', 'phone', 'suspended', 'suspended_reason', 'active', 'notes', 'created_at', 'updated_at', 'last_payment_date', 'last_payment_amount'])
+          && d.keys().hasAll(['cliente_id', 'product', 'name', 'plan', 'billing_cycle', 'price', 'valid_until', 'grace_days', 'suspended', 'active', 'created_at'])
+          && d.product in ['hotelex', 'scrum', 'vertice']
+          && reqStr(d, 'cliente_id', 1, 40)
+          && exists(/databases/$(database)/documents/clientes/$(d.cliente_id))
+          && reqStr(d, 'name', 1, 120)
+          && str(d, 'domain', 120) && str(d, 'project', 80) && str(d, 'email', 120) && str(d, 'phone', 30) && str(d, 'suspended_reason', 200) && str(d, 'notes', 1000)
+          && reqStr(d, 'plan', 1, 40)
+          && d.billing_cycle in ['monthly', 'annual']
+          && d.price is number && d.price >= 0 && d.price <= 10000000000
+          && dateOrEmpty(d, 'valid_until')
+          && d.grace_days is int && d.grace_days >= 0 && d.grace_days <= 60
+          && d.suspended is bool && (d.suspended == false || (d.keys().hasAny(['suspended_reason']) && d.suspended_reason.size() >= 5))
+          && d.active is bool && d.created_at is string && d.created_at.size() == 19
+          && (!('last_payment_date' in d) || dateOrEmpty(d, 'last_payment_date'))
+          && (!('last_payment_amount' in d) || (d.last_payment_amount is number && d.last_payment_amount > 0));
+      }
+      allow read: if isAdmin();
+      allow create: if isAdmin() && validInst(request.resource.data);
+      // El producto y el cliente dueño no cambian (cambiarlos mezclaría historiales de pago); lo demás sí.
+      allow update: if isAdmin() && validInst(request.resource.data)
+        && request.resource.data.product == resource.data.product
+        && request.resource.data.cliente_id == resource.data.cliente_id
+        && request.resource.data.created_at == resource.data.created_at;
+      allow delete: if false;
+    }
+
+    /* ---------- pagos: historial inmutable (se crean desde la pantalla de cobros) ---------- */
+    match /pagos/{id} {
+      allow read: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['instalacion_id', 'cliente_id', 'product', 'date', 'amount', 'months', 'method', 'reference', 'period_from', 'period_to', 'restart', 'note', 'by', 'created_at'])
+        && request.resource.data.keys().hasAll(['instalacion_id', 'cliente_id', 'product', 'date', 'amount', 'months', 'method', 'period_from', 'period_to', 'created_at'])
+        && request.resource.data.product in ['hotelex', 'scrum', 'vertice']
+        && request.resource.data.amount is number && request.resource.data.amount > 0 && request.resource.data.amount <= 10000000000
+        && request.resource.data.months is int && request.resource.data.months >= 1 && request.resource.data.months <= 24
+        && request.resource.data.method in ['transfer', 'cash', 'card', 'other']
+        && exists(/databases/$(database)/documents/instalaciones/$(request.resource.data.instalacion_id));
+      allow update, delete: if false;
+    }
+
+    // Todo lo demás: denegado
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

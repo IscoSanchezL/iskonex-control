@@ -1,0 +1,8 @@
+{
+  // Cloudflare Workers (assets estáticos). Build: `npm ci && npm run build` · Deploy: `npx wrangler deploy`
+  "name": "iskonex-control",
+  "compatibility_date": "2025-01-01",
+  "assets": { "directory": "./dist", "not_found_handling": "single-page-application" },
+  // Dirección de ISKONEX Control (la zona iskonex.com debe estar en la cuenta). No hay ambiente de pruebas: Control es solo del dueño.
+  "routes": [{ "pattern": "control.iskonex.com", "custom_domain": true }]
+}
