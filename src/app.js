@@ -251,7 +251,7 @@ function formInst(i = null) {
     const f = (n) => m.el.querySelector(`[name="${n}"]`);
     m.el.addEventListener('change', (e) => {
       if (e.target.name === 'billing_cycle') { // anual = 10 mensualidades (cubre 12 meses); el precio sigue siendo editable
-        const d = planDefaults(f('plan').value, f('max_rooms').value, e.target.value); if (d) f('price').value = d.price;
+        const d = planDefaults(f('plan').value, f('max_rooms').value, e.target.value, f('plan').value === 'enterprise' ? f('max_users').value : undefined); if (d) f('price').value = d.price;
       }
       if (e.target.name === 'plan') { // al elegir el plan se rellenan topes, módulos y precio (se pueden editar)
         const d = planDefaults(e.target.value, f('max_rooms').value, f('billing_cycle').value); if (!d) return;
@@ -261,7 +261,15 @@ function formInst(i = null) {
       if (e.target.name?.startsWith('dl_') && e.target.checked && !f(`dd_${e.target.name.slice(3)}`).value) f(`dd_${e.target.name.slice(3)}`).value = today();
       if (e.target.name?.startsWith('dd_')) f(`dl_${e.target.name.slice(3)}`).checked = !!e.target.value;
     });
-    f('max_rooms').addEventListener('input', () => { if (f('plan').value === 'enterprise') f('price').value = planDefaults('enterprise', f('max_rooms').value, f('billing_cycle').value)?.price ?? f('price').value; });
+    // Enterprise: al cambiar las habitaciones se proponen los usuarios incluidos (habitaciones ÷ 3, salvo que ya los haya escrito a mano) y el precio; al cambiar los usuarios, solo el precio.
+    let usuariosAMano = false;
+    f('max_users').addEventListener('input', () => { usuariosAMano = true; if (f('plan').value === 'enterprise') f('price').value = planDefaults('enterprise', f('max_rooms').value, f('billing_cycle').value, f('max_users').value)?.price ?? f('price').value; });
+    f('max_rooms').addEventListener('input', () => {
+      if (f('plan').value !== 'enterprise') return;
+      const d = planDefaults('enterprise', f('max_rooms').value, f('billing_cycle').value, usuariosAMano ? f('max_users').value : undefined);
+      if (!usuariosAMano) f('max_users').value = d.max_users;
+      f('price').value = d.price;
+    });
   }
   $('[data-save]', m.el).onclick = (ev) => enviar(ev.target, m, async () => {
     const o = formData(m.el); o.product = i.product;

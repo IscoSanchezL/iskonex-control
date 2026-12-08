@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { licenciaDe, cleanInstalacion, cleanEmisor, cleanCliente, cleanDelivery, planDefaults, precioEnterprise, HOTELEX_PLANS, DELIVERY, MODULE_KEYS } from '../src/modelo.js';
+import { licenciaDe, cleanInstalacion, cleanEmisor, cleanCliente, cleanDelivery, planDefaults, precioEnterprise, usuariosEnterprise, HOTELEX_PLANS, DELIVERY, MODULE_KEYS } from '../src/modelo.js';
 import { letras, valorLetras, fechaLetras, fechaCorta, datosFaltantes, variablesContrato, rellenarPlantilla, mdAHtml } from '../src/contrato.js';
 import { contenidoFicha, codificarFicha, decodificarFicha, fichaDe, validarFicha } from '../src/ficha.js';
 
@@ -26,9 +26,14 @@ test('planes: topes, módulos y precio de cada plan', () => {
 });
 test('enterprise: $300.000 + $5.000 por habitación sobre 30', () => {
   assert.equal(precioEnterprise(30), 300000); assert.equal(precioEnterprise(31), 305000); assert.equal(precioEnterprise(45), 375000); assert.equal(precioEnterprise(60), 450000); assert.equal(precioEnterprise(10), 300000);
-  assert.equal(planDefaults('enterprise', 45).price, 375000); assert.equal(planDefaults('enterprise').max_users, null);
-  assert.throws(() => cleanInstalacion({ ...base, plan: 'enterprise', max_users: '' }), /a medida/);
-  assert.equal(cleanInstalacion({ ...base, plan: 'enterprise', max_users: '25' }).max_users, 25); assert.equal(planDefaults('enterprise').max_rooms, 31);
+  assert.equal(planDefaults('enterprise', 45).price, 375000); assert.equal(planDefaults('enterprise').max_rooms, 31);
+  // usuarios incluidos: 1 por cada 3 habitaciones (hacia arriba); cada usuario de más, $15.000
+  assert.deepEqual([31, 45, 60, 30].map(usuariosEnterprise), [11, 15, 20, 10]);
+  assert.equal(planDefaults('enterprise', 31).max_users, 11); assert.equal(planDefaults('enterprise', 45).max_users, 15);
+  assert.equal(precioEnterprise(31, 11), 305000); assert.equal(precioEnterprise(31, 25), 305000 + 14 * 15000); assert.equal(precioEnterprise(31, 5), 305000);
+  assert.equal(planDefaults('enterprise', 31, 'monthly', 25).price, 515000); assert.equal(planDefaults('enterprise', 31, 'annual', 25).price, 5150000);
+  assert.equal(cleanInstalacion({ ...base, plan: 'enterprise', max_rooms: '45', max_users: '' }).max_users, 15);
+  assert.equal(cleanInstalacion({ ...base, plan: 'enterprise', max_users: '25' }).max_users, 25);
 });
 test('instalación de Hotelex: topes y módulos por defecto del plan, editables, y validados', () => {
   const a = cleanInstalacion({ ...base, plan: 'pro' });
