@@ -26,7 +26,7 @@ export function armarComprobante({ pago, inst, cliente, emisor, numero, emitido 
   const T = TEXTOS.comprobante;
   return {
     titulo: T.titulo, numero, emitido,
-    emisor: { nombre: emisor.name, cedula: emisor.doc, ciudad: emisor.city, correo: emisor.email, telefono: emisor.phone }, leyenda_emisor: T.leyendaEmisor,
+    emisor: { nombre: emisor.name, ...(emisor.trade_name ? { comercial: emisor.trade_name } : {}), cedula: emisor.doc, ciudad: emisor.city, correo: emisor.email, telefono: emisor.phone }, leyenda_emisor: T.leyendaEmisor,
     cliente: { nombre: cliente.name, nit: cliente.tax_id },
     concepto: conceptoDe(pago, inst),
     periodo: pago.period_from ? `${fechaCorta(pago.period_from)} al ${fechaCorta(pago.period_to)} (${pago.months} ${pago.months === 1 ? 'mes' : 'meses'})` : T.sinPeriodo,
@@ -39,7 +39,7 @@ export function armarComprobante({ pago, inst, cliente, emisor, numero, emitido 
 export function comprobanteHtml(d) {
   const L = TEXTOS.comprobante.etiquetas, fila = (k, v) => `<tr><th>${esc(k)}</th><td>${esc(v) || '&nbsp;'}</td></tr>`;
   return `<h1>${esc(d.titulo)}</h1><p class="aviso"><b>${esc(d.numero)}</b></p>
-    <table><tbody>${fila(L.emisor, d.emisor.nombre)}${fila(L.cedula, d.emisor.cedula)}${fila(L.ciudad, d.emisor.ciudad)}${fila(L.correo, d.emisor.correo)}${fila(L.telefono, d.emisor.telefono)}</tbody></table>
+    <table><tbody>${fila(L.emisor, d.emisor.nombre)}${d.emisor.comercial ? fila(L.comercial, d.emisor.comercial) : ''}${fila(L.cedula, d.emisor.cedula)}${fila(L.ciudad, d.emisor.ciudad)}${fila(L.correo, d.emisor.correo)}${fila(L.telefono, d.emisor.telefono)}</tbody></table>
     <p class="leyenda"><b>${esc(d.leyenda_emisor)}</b></p>
     <table><tbody>${fila(L.cliente, d.cliente.nombre)}${fila(L.nit, d.cliente.nit)}${fila(L.concepto, d.concepto)}${fila(L.periodo, d.periodo)}
     ${fila(L.valor, `${d.valor_texto} (${d.valor_nota})`)}${fila(L.medio, d.medio)}${fila(L.referencia, d.referencia)}${fila(L.fecha, fechaCorta(d.fecha_pago))}${fila(L.emitido, fechaCorta(d.emitido))}</tbody></table>

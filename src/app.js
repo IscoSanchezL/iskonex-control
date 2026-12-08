@@ -116,7 +116,7 @@ function vLicencias() {
 function vEmpresa() {
   const v = S.emisor || {};
   return `<div class="card"><div class="head"><h2>Mi empresa</h2><span class="muted">Datos del licenciante que salen en cada contrato. Sin la ciudad no se genera ningún contrato.</span></div>
-    <form class="form" id="f-empresa" novalidate>${field('Nombre completo *', 'name', v.name)}${field('Cédula *', 'doc', v.doc)}
+    <form class="form" id="f-empresa" novalidate>${field('Nombre completo *', 'name', v.name)}${field('Nombre comercial', 'trade_name', v.trade_name)}${field('Cédula *', 'doc', v.doc)}
     ${field('Ciudad *', 'city', v.city)}${field('Dirección', 'address', v.address)}${field('Correo', 'email', v.email, { type: 'email' })}${field('Teléfono', 'phone', v.phone, { type: 'tel' })}
     <div class="err full" hidden></div><div class="full"><button type="button" class="btn primary" data-act="save-empresa">Guardar</button></div></form></div>`;
 }

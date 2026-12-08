@@ -143,6 +143,8 @@ ok('Mi empresa: el dueño la lee', () => getDoc(nom(dueno(), 'config', 'emisor')
 no('Mi empresa: sin ciudad no se guarda', () => setDoc(nom(dueno(), 'config', 'emisor'), (({ city, ...r }) => r)(emisor())));
 no('Mi empresa: ciudad vacía no se guarda', () => setDoc(nom(dueno(), 'config', 'emisor'), emisor({ city: '' })));
 no('Mi empresa: sin cédula no se guarda', () => setDoc(nom(dueno(), 'config', 'emisor'), emisor({ doc: '' })));
+ok('Mi empresa: nombre comercial opcional', () => setDoc(nom(dueno(), 'config', 'emisor'), emisor({ trade_name: 'Marca de Prueba', updated_at: TS })));
+no('Mi empresa: nombre comercial demasiado largo', () => setDoc(nom(dueno(), 'config', 'emisor'), emisor({ trade_name: 'x'.repeat(61) })));
 no('Mi empresa: campo inventado', () => setDoc(nom(dueno(), 'config', 'emisor'), emisor({ clave: 'x' })));
 no('config: solo existe el documento «emisor»', () => setDoc(nom(dueno(), 'config', 'otro'), emisor()));
 no('Mi empresa: otra cuenta NO la lee', () => getDoc(nom(ctx(OTRO), 'config', 'emisor')));

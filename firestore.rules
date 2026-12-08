@@ -138,10 +138,10 @@ service cloud.firestore {
     /* ---------- Mi empresa: datos del emisor de los contratos (config/emisor). Solo administradores; la ciudad es obligatoria. ---------- */
     match /config/{id} {
       function validEmisor(d) {
-        return d.keys().hasOnly(['name', 'doc', 'city', 'address', 'email', 'phone', 'created_at', 'updated_at'])
+        return d.keys().hasOnly(['name', 'trade_name', 'doc', 'city', 'address', 'email', 'phone', 'created_at', 'updated_at'])
           && d.keys().hasAll(['name', 'doc', 'city', 'created_at'])
           && reqStr(d, 'name', 1, 120) && reqStr(d, 'doc', 1, 30) && reqStr(d, 'city', 1, 60)
-          && str(d, 'address', 150) && str(d, 'email', 120) && str(d, 'phone', 30)
+          && str(d, 'trade_name', 60) && str(d, 'address', 150) && str(d, 'email', 120) && str(d, 'phone', 30)
           && d.created_at is string && d.created_at.size() == 19;
       }
       allow read: if isAdmin();

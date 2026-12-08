@@ -25,6 +25,11 @@ test('comprobante: instantánea con emisor, cliente, concepto con producto y pla
   assert.deepEqual([d.valor, d.valor_nota, d.medio, d.referencia, d.fecha_pago, d.numero], [240000, 'sin IVA', 'Transferencia', 'TRF-123', '2026-12-08', 'CP-2026-001']);
   assert.equal(d.leyenda_emisor, 'No responsable de IVA'); assert.equal(d.pie, 'No responsable de IVA. No es factura electrónica de venta');
 });
+test('comprobante: el nombre comercial sale solo si existe', () => {
+  const d = armarComprobante({ pago, inst, cliente, emisor: { ...emisor, trade_name: 'Marca de Prueba' }, numero: 'CP-2026-002', emitido: '2026-12-09' });
+  assert.equal(d.emisor.comercial, 'Marca de Prueba'); assert.match(comprobanteHtml(d), /Nombre comercial[\s\S]*Marca de Prueba/);
+  assert.ok(!('comercial' in armarComprobante({ pago, inst, cliente, emisor, numero: 'CP-2026-003', emitido: '2026-12-09' }).emisor));
+});
 test('comprobante: la hoja lleva título, número, leyenda del emisor, datos y el pie; todo escapado', () => {
   const h = comprobanteHtml(armarComprobante({ pago, inst, cliente: { ...cliente, name: 'A<b>C' }, emisor, numero: 'CP-2026-001', emitido: '2026-12-09' }));
   for (const t of ['<h1>Comprobante de pago</h1>', 'CP-2026-001', 'Emisor de Prueba', '1000000001', 'Ciudad de Prueba', 'emisor@example.com', '+57 300 000 0001', 'No responsable de IVA', 'NIT o documento', '900000001-1',

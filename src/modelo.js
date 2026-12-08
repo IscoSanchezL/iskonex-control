@@ -125,7 +125,7 @@ export function cleanDelivery(d) {
 /** Datos de quien emite el contrato (config/emisor). La ciudad es obligatoria: sin ella no hay ciudad de firma. */
 export function cleanEmisor(i) {
   return {
-    name: text(i.name, 120, 'el nombre', { required: true }), doc: text(i.doc, 30, 'La cédula', { required: true }),
+    name: text(i.name, 120, 'el nombre', { required: true }), trade_name: text(i.trade_name, 60, 'El nombre comercial'), doc: text(i.doc, 30, 'La cédula', { required: true }),
     city: text(i.city, 60, 'la ciudad', { required: true }), address: text(i.address, 150, 'La dirección'),
     email: mail(i.email, 'El correo'), phone: phone(i.phone, 'El teléfono'),
   };
