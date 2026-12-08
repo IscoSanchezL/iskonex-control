@@ -55,7 +55,7 @@ const step = async (name, fn) => {
     await ir(`#/p/${k}`);
     await step(`${k}: crear ${unidad.toLowerCase()} y verlo solo en su producto`, async () => {
       await p.click(`[data-act=new-inst][data-p=${k}]`); await p.waitForSelector('.modal');
-      await llenar({ cliente_id: await p.locator('.modal [name=cliente_id] option', { hasText: 'Grupo Mar SAS' }).getAttribute('value'), name: nombre, plan, price: 239000, valid_until: '2027-03-01', domain: dom, project: `proj-${k}` });
+      await llenar({ cliente_id: await p.locator('.modal [name=cliente_id] option', { hasText: 'Grupo Mar SAS' }).getAttribute('value'), name: nombre, stage: 'activo', plan, price: 239000, valid_until: '2027-03-01', domain: dom, project: `proj-${k}` });
       await guardar(); const t = await p.locator('#tabla-inst').innerText();
       return { fail: !t.includes(nombre) || !t.includes(dom), msg: t.replace(/\n/g, ' ').slice(0, 80) };
     });
@@ -76,14 +76,46 @@ const step = async (name, fn) => {
   });
 
   console.log('— Cobro y reglas');
-  await step('resumen: 3 instalaciones activas e ingreso mensual', async () => {
-    await ir('#/resumen'); const t = await p.locator('main').innerText(); return { fail: !/3\s+Instalaciones activas/.test(t.replace(/\n/g, ' ')) && !/3\nInstalaciones/.test(t) || !/717\.000/.test(t), msg: t.replace(/\n/g, ' ').slice(0, 90) };
+  await step('resumen: 3 clientes que pagan e ingreso mensual', async () => {
+    await ir('#/resumen'); const t = await p.locator('main').innerText(); return { fail: !/3\s+Clientes que pagan/.test(t.replace(/\n/g, ' ')) && !/3\nInstalaciones/.test(t) || !/717\.000/.test(t), msg: t.replace(/\n/g, ' ').slice(0, 90) };
   });
   await step('suspender exige motivo y luego aparece en «Para cobrar»', async () => {
     await ir('#/p/hotelex'); await p.click('[data-act=edit-inst]'); await p.waitForSelector('.modal');
     await p.locator('.modal [name=suspended]').check(); await guardar(); const e = await p.locator('.modal .err').innerText();
     await llenar({ suspended_reason: 'Falta de pago de diciembre' }); await guardar();
     await ir('#/resumen'); const t = await p.locator('main').innerText(); return { fail: !/motivo/.test(e) || !/Hotel Mar/.test(t) || !/Suspendida/.test(t), msg: e };
+  });
+  console.log('— Etapas y pagos');
+  const fila = (t) => p.locator('#tabla-inst tr', { hasText: t });
+  await step('un prospecto en demostración no cuenta como ingreso ni como cobro', async () => {
+    await ir('#/p/hotelex'); await p.click('[data-act=new-inst]'); await p.waitForSelector('.modal');
+    await llenar({ cliente_id: await p.locator('.modal [name=cliente_id] option', { hasText: 'Grupo Mar SAS' }).getAttribute('value'), name: 'Hotel Demo', stage: 'demo' });
+    await guardar(); const t = await p.locator('#tabla-inst').innerText();
+    await ir('#/resumen'); const r = (await p.locator('main').innerText()).replace(/\n/g, ' ');
+    return { fail: !/Hotel Demo[\s\S]*Demostración/.test(t) || !/3\s+Clientes que pagan/.test(r) || !/1 en prospecto o demo/.test(r) || /Para cobrar[\s\S]*Hotel Demo/.test(r), msg: r.slice(0, 90) };
+  });
+  await step('el filtro por etapa separa demostraciones de clientes', async () => {
+    await ir('#/p/hotelex'); await p.locator('[data-etapa]').selectOption('demo'); await p.waitForTimeout(200);
+    const t = await p.locator('#tabla-inst').innerText(); return { fail: !t.includes('Hotel Demo') || t.includes('Hotel Mar'), msg: t.replace(/\n/g, ' ').slice(0, 60) };
+  });
+  let hasta = '';
+  await step('registrar el primer pago: exige referencia, activa el hotel y fija el vencimiento', async () => {
+    await ir('#/p/hotelex'); await fila('Hotel Demo').click(); await p.waitForSelector('.modal'); await p.click('.modal [data-pay]'); await p.waitForSelector('.modal [name=amount]');
+    await llenar({ amount: 239000, months: 1, method: 'transfer' }); await guardar(); const e = await p.locator('.modal .err').innerText();
+    const prev = await p.locator('#prev').innerText(); hasta = /hasta (\d{4}-\d{2}-\d{2})/.exec(prev)?.[1] || '';
+    await llenar({ reference: 'TRF-9' }); await guardar(); await p.waitForTimeout(300);
+    await p.locator('[data-etapa]').selectOption(''); await p.waitForTimeout(200);
+    const t = await fila('Hotel Demo').innerText();
+    return { fail: !/referencia/.test(e) || !hasta || !t.includes(hasta) || !/Vigente/.test(t), msg: `${e} · hasta ${hasta}` };
+  });
+  await step('la pantalla Pagos lista el pago y suma lo cobrado del mes', async () => {
+    await ir('#/pagos'); await p.waitForSelector('table'); const t = (await p.locator('main').innerText()).replace(/\n/g, ' ');
+    return { fail: !/TRF-9/.test(t) || !/Hotel Demo/.test(t) || !/Cobrado este mes\s*\$?\s*239|239\.000[\s\S]*Cobrado este mes/.test(t) && !/239\.000/.test(t), msg: t.slice(0, 100) };
+  });
+  await step('la ficha de la instalación muestra su historial y ofrece reactivación', async () => {
+    await ir('#/p/hotelex'); await fila('Hotel Demo').click(); await p.waitForSelector('#hist table'); const h = await p.locator('#hist').innerText();
+    await p.click('.modal [data-pay]'); await p.waitForSelector('.modal [name=amount]'); const rest = await p.locator('.modal [name=restart]').count();
+    await p.keyboard.press('Escape'); return { fail: !/TRF-9/.test(h) || rest !== 1, msg: h.replace(/\n/g, ' ').slice(0, 70) };
   });
   await step('los datos siguen ahí tras recargar la página', async () => {
     await p.reload(); await p.waitForSelector('.shell'); await ir('#/clientes'); const t = await p.locator('#tabla-clientes').innerText(); return { fail: !/Grupo Mar SAS/.test(t) };

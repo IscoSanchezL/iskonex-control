@@ -1,7 +1,7 @@
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, collection } from 'firebase/firestore';
+import { doc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, collection, writeBatch } from 'firebase/firestore';
 
 /** Las reglas de ISKONEX Control: solo una cuenta de Google verificada y listada en admins/ entra; nada se borra; los pagos no se editan. */
 let env;
@@ -70,6 +70,22 @@ no('pasar una instalación a otro cliente', () => setDoc(doc(dueno(), 'instalaci
 ok('renovar el vencimiento de una instalación', () => setDoc(doc(dueno(), 'instalaciones', 'i1'), inst({ valid_until: '2027-02-20', last_payment_date: '2026-12-08', last_payment_amount: 239000 })));
 no('NADIE borra instalaciones', () => deleteDoc(doc(dueno(), 'instalaciones', 'i1')));
 no('un no administrador no lee instalaciones', () => getDocs(collection(ctx(OTRO), 'instalaciones')));
+
+/* ---------- etapa comercial ---------- */
+ok('crear un prospecto (etapa prospecto)', () => setDoc(doc(dueno(), 'instalaciones', 'i6'), inst({ stage: 'prospecto', valid_until: '', price: 0 })));
+ok('pasar a demostración', () => setDoc(doc(dueno(), 'instalaciones', 'i6'), inst({ stage: 'demo', valid_until: '', price: 0 })));
+no('etapa inventada', () => setDoc(doc(dueno(), 'instalaciones', 'i6'), inst({ stage: 'vip', valid_until: '', price: 0 })));
+ok('una instalación anterior, sin etapa, sigue siendo válida', () => setDoc(doc(dueno(), 'instalaciones', 'i7'), inst()));
+
+/* ---------- pago + renovación atómicos ---------- */
+ok('registrar un pago y renovar la instalación en un solo paso', async () => {
+  const db = dueno(); const b = writeBatch(db);
+  b.set(doc(db, 'pagos', 'p10'), pago({ instalacion_id: 'i1', restart: false, by: 'dueno@control.test', note: 'Pago de enero' }));
+  b.update(doc(db, 'instalaciones', 'i1'), { valid_until: '2027-03-20', last_payment_date: '2026-12-08', last_payment_amount: 239000, stage: 'activo', updated_at: '2026-12-08 10:00:00' });
+  await b.commit();
+});
+no('un pago con un campo inventado', () => setDoc(doc(dueno(), 'pagos', 'p11'), pago({ cupon: 'x' })));
+no('una renovación con etapa inventada', () => updateDoc(doc(dueno(), 'instalaciones', 'i1'), { stage: 'regalo' }));
 
 /* ---------- pagos ---------- */
 ok('registrar un pago', () => setDoc(doc(dueno(), 'pagos', 'p2'), pago()));

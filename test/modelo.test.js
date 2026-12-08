@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PRODUCTS, PRODUCT_KEYS, cleanCliente, cleanInstalacion, estado, mrr, resumen, needsCollection, addDays, daysBetween, isIso } from '../src/modelo.js';
+import { PRODUCTS, PRODUCT_KEYS, STAGES, cleanCliente, cleanInstalacion, cleanPago, addMonths, paymentBase, suggestPayment, estado, mrr, resumen, needsCollection, addDays, daysBetween, isIso } from '../src/modelo.js';
 
 const inst = (o = {}) => ({ cliente_id: 'c1', product: 'hotelex', name: 'Hotel Mar', plan: 'pro', billing_cycle: 'monthly', price: 239000, valid_until: '2027-01-20', grace_days: 7, suspended: false, active: true, ...o });
 
@@ -71,4 +71,55 @@ test('resumen por producto: cada producto se cuenta aparte y hay total', () => {
   assert.equal(r.hotelex.mrr, 100); assert.equal(r.scrum.mrr, 50); assert.equal(r.vertice.mrr, 0);
   assert.equal(r.vertice.total, 2); assert.equal(r.vertice.active, 1); assert.equal(r.vertice.locked, 1);
   assert.equal(r.all.mrr, 150); assert.equal(r.all.total, 4);
+});
+
+test('etapas: prospecto y demostración no generan ingreso ni cobranza; sin etapa cuenta como activo', () => {
+  assert.deepEqual(Object.keys(STAGES), ['prospecto', 'demo', 'activo', 'perdido']);
+  const venc = { valid_until: '2020-01-01', price: 100 };
+  for (const st of ['prospecto', 'demo', 'perdido']) {
+    const e = estado(inst({ ...venc, stage: st }), '2026-12-08');
+    assert.equal(e.billable, false); assert.ok(!needsCollection(e), st); assert.equal(mrr(inst({ ...venc, stage: st })), 0);
+  }
+  assert.equal(estado(inst({ ...venc }), '2026-12-08').status, 'locked', 'sin etapa = activo');
+  assert.equal(estado(inst({ stage: 'demo' })).label, 'Demostración');
+  assert.equal(cleanInstalacion({ cliente_id: 'c1', product: 'hotelex', name: 'H' }).stage, 'activo');
+  assert.equal(cleanInstalacion({ cliente_id: 'c1', product: 'hotelex', name: 'H', stage: 'prospecto' }).stage, 'prospecto');
+  assert.throws(() => cleanInstalacion({ cliente_id: 'c1', product: 'hotelex', name: 'H', stage: 'vip' }), /etapa/);
+});
+
+test('resumen separa los prospectos de los clientes que pagan', () => {
+  const r = resumen([inst({ stage: 'demo', price: 0, valid_until: '' }), inst({ stage: 'prospecto', price: 0, valid_until: '' }), inst({ valid_until: '2099-01-01', price: 100 })], '2026-12-08');
+  assert.equal(r.hotelex.total, 3); assert.equal(r.hotelex.active, 1); assert.equal(r.hotelex.prospects, 2); assert.equal(r.hotelex.mrr, 100); assert.equal(r.all.prospects, 2);
+});
+
+test('meses: no se salen del mes', () => {
+  assert.equal(addMonths('2027-01-31', 1), '2027-02-28'); assert.equal(addMonths('2028-01-31', 1), '2028-02-29');
+  assert.equal(addMonths('2026-12-15', 1), '2027-01-15'); assert.equal(addMonths('2026-12-15', 12), '2027-12-15');
+});
+
+test('pagos: se paga desde el vencimiento original (la gracia no se regala); la reactivación cuenta desde hoy', () => {
+  const hoy = '2027-01-25';
+  const tarde = inst({ id: 'i1', valid_until: '2027-01-20' });               // venció hace 5 días, en gracia
+  assert.equal(paymentBase(tarde, hoy), '2027-01-20');
+  assert.equal(cleanPago({ date: hoy, months: 1, amount: 239000, method: 'cash' }, tarde, hoy).period_to, '2027-02-20', 'el periodo no se corre');
+  const re = cleanPago({ date: hoy, months: 1, amount: 239000, method: 'cash', restart: true }, tarde, hoy);
+  assert.equal(re.period_from, '2027-01-25'); assert.equal(re.period_to, '2027-02-25');
+  const aTiempo = inst({ id: 'i1', valid_until: '2027-02-10' });
+  assert.equal(cleanPago({ date: hoy, months: 1, amount: 1, method: 'cash', restart: true }, aTiempo, hoy).period_from, '2027-02-10', 'adelantado: reactivar no pierde días');
+  const nueva = inst({ id: 'i1', valid_until: '' });
+  assert.equal(cleanPago({ date: hoy, months: 3, amount: 1, method: 'cash' }, nueva, hoy).period_to, '2027-04-25', 'primer pago: cuenta desde hoy');
+});
+
+test('pagos: validaciones y valores sugeridos', () => {
+  const i = inst({ id: 'i1' });
+  assert.throws(() => cleanPago({ date: 'x', months: 1, amount: 1, method: 'cash' }, i), /fecha/);
+  assert.throws(() => cleanPago({ date: '2026-12-08', months: 0, amount: 1, method: 'cash' }, i), /meses/);
+  assert.throws(() => cleanPago({ date: '2026-12-08', months: 25, amount: 1, method: 'cash' }, i), /meses/);
+  assert.throws(() => cleanPago({ date: '2026-12-08', months: 1, amount: 0, method: 'cash' }, i), /mayor que cero/);
+  assert.throws(() => cleanPago({ date: '2026-12-08', months: 1, amount: 1, method: 'cripto' }, i), /medio/);
+  assert.throws(() => cleanPago({ date: '2026-12-08', months: 1, amount: 1, method: 'transfer' }, i), /referencia/);
+  const p = cleanPago({ date: '2026-12-08', months: 1, amount: '239000', method: 'transfer', reference: 'TRF-1', note: ' ok ' }, i);
+  assert.equal(p.amount, 239000); assert.equal(p.reference, 'TRF-1'); assert.equal(p.note, 'ok'); assert.equal(p.product, 'hotelex'); assert.equal(p.cliente_id, 'c1');
+  assert.deepEqual(suggestPayment(inst({ price: 100 })), { months: 1, amount: 100 });
+  assert.deepEqual(suggestPayment(inst({ billing_cycle: 'annual', price: 1200 })), { months: 12, amount: 1200 });
 });

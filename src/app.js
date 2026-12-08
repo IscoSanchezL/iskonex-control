@@ -1,13 +1,13 @@
 // ISKONEX Control · una sola consola para todos los clientes e instalaciones (Hotelex, Scrum, Vértice).
 import { auth, EMULATOR, loginGoogle, loginEmulador, signOut, onAuthStateChanged } from './firebase.js';
-import { esAdmin, cargarTodo, guardarCliente, guardarInstalacion } from './data.js';
-import { PRODUCTS, PRODUCT_KEYS, CYCLES, DEFAULT_GRACE, estado, needsCollection, resumen, cop, cleanCliente, cleanInstalacion } from './modelo.js';
+import { esAdmin, cargarTodo, guardarCliente, guardarInstalacion, pagosDe, pagosRecientes, registrarPago } from './data.js';
+import { PRODUCTS, PRODUCT_KEYS, CYCLES, STAGES, METHODS, DEFAULT_GRACE, estado, needsCollection, isLive, resumen, cop, today, cleanCliente, cleanInstalacion, cleanPago, suggestPayment, paymentBase, addMonths } from './modelo.js';
 import { esc, $, $$, toast, modal, field, area, select, check, formData, badge, chip } from './ui.js';
 
-const S = { user: null, clientes: [], instalaciones: [], q: '', menu: false, msg: '' };
+const S = { user: null, clientes: [], instalaciones: [], pagos: null, q: '', etapa: '', menu: false, msg: '' };
 const app = $('#app');
 const cli = (id) => S.clientes.find((c) => c.id === id);
-const route = () => { const h = location.hash.replace(/^#\/?/, '').split('/'); return h[0] === 'p' && PRODUCTS[h[1]] ? { page: 'p', p: h[1] } : { page: h[0] === 'clientes' ? 'clientes' : 'resumen' }; };
+const route = () => { const h = location.hash.replace(/^#\/?/, '').split('/'); return h[0] === 'p' && PRODUCTS[h[1]] ? { page: 'p', p: h[1] } : { page: ['clientes', 'pagos'].includes(h[0]) ? h[0] : 'resumen' }; };
 
 /* ---------- tema ---------- */
 const theme = () => { try { return localStorage.getItem('control-theme'); } catch { return null; } };
@@ -31,17 +31,17 @@ onAuthStateChanged(auth, async (u) => {
   if (!location.hash) location.hash = '#/resumen';
   render();
 });
-window.addEventListener('hashchange', () => { S.menu = false; S.q = ''; if (S.user) render(); });
+window.addEventListener('hashchange', () => { S.menu = false; S.q = ''; S.etapa = ''; if (S.user) render(); });
 if (EMULATOR) window.__emuGoogleLogin = (email) => loginEmulador(email);
 
 /* ---------- pantallas ---------- */
 const instOf = (cid) => S.instalaciones.filter((i) => i.cliente_id === cid);
-const count = (k) => S.instalaciones.filter((i) => i.product === k && i.active).length;
+const count = (k) => S.instalaciones.filter((i) => i.product === k && isLive(estado(i))).length;
 
 function nav(r) {
   const a = (href, on, inner, pc = '') => `<a href="${href}" class="${on ? 'on' : ''}" ${pc ? `style="--pc:${pc}"` : ''}>${inner}</a>`;
   return `<nav class="nav" aria-label="Principal">
-    ${a('#/resumen', r.page === 'resumen', '📊 Resumen')}${a('#/clientes', r.page === 'clientes', `👥 Clientes <span class="n">${S.clientes.filter((c) => c.active).length}</span>`)}
+    ${a('#/resumen', r.page === 'resumen', '📊 Resumen')}${a('#/clientes', r.page === 'clientes', `👥 Clientes <span class="n">${S.clientes.filter((c) => c.active).length}</span>`)}${a('#/pagos', r.page === 'pagos', '💰 Pagos')}
     <div class="sec">Productos</div>
     ${PRODUCT_KEYS.map((k) => { const p = PRODUCTS[k]; return a(`#/p/${k}`, r.page === 'p' && r.p === k, `<span class="dot"></span>${p.icon} ${p.name}<span class="n">${count(k)}</span>`, p.color); }).join('')}</nav>`;
 }
@@ -50,7 +50,8 @@ function render() {
   if (!S.user) return;
   const r = route();
   const pc = r.page === 'p' ? PRODUCTS[r.p].color : 'var(--primary)';
-  const body = r.page === 'resumen' ? vResumen() : r.page === 'clientes' ? vClientes() : vProducto(r.p);
+  const body = r.page === 'resumen' ? vResumen() : r.page === 'clientes' ? vClientes() : r.page === 'pagos' ? vPagos() : vProducto(r.p);
+  if (r.page === 'pagos' && !S.pagos) cargarPagos();
   app.innerHTML = `<div class="shell" style="--pc:${pc}">
     <aside class="side${S.menu ? ' open' : ''}"><div class="brand"><img class="logo light" src="/img/logo.png" alt="ISKONEX"><img class="logo dark" src="/img/logo-blanco.png" alt="ISKONEX"><small>CONTROL</small></div>
       ${nav(r)}<div class="who"><div class="muted">${esc(S.user.email)}</div><button class="btn sm" data-act="theme">🌓 Tema</button> <button class="btn sm" data-act="logout">Salir</button></div></aside>
@@ -58,21 +59,21 @@ function render() {
     <main class="content">${body}</main></div></div>`;
   const s = $('[data-q]'); if (s) { s.value = S.q; }
 }
-const titulo = (r) => (r.page === 'resumen' ? 'Resumen' : r.page === 'clientes' ? 'Clientes' : `${PRODUCTS[r.p].icon} ${PRODUCTS[r.p].name}`);
+const titulo = (r) => (r.page === 'resumen' ? 'Resumen' : r.page === 'clientes' ? 'Clientes' : r.page === 'pagos' ? 'Pagos' : `${PRODUCTS[r.p].icon} ${PRODUCTS[r.p].name}`);
 
 function vResumen() {
   const R = resumen(S.instalaciones);
   const cobrar = S.instalaciones.map((i) => ({ i, e: estado(i) })).filter((x) => needsCollection(x.e)).sort((a, b) => (a.e.days ?? -999) - (b.e.days ?? -999));
   return `<div class="stack">
     <div class="grid g4">
-      <div class="card stat"><span class="v">${R.all.active}</span><span class="l">Instalaciones activas</span></div>
+      <div class="card stat"><span class="v">${R.all.active}</span><span class="l">Clientes que pagan</span></div>
       <div class="card stat"><span class="v">${cop(R.all.mrr)}</span><span class="l">Ingreso mensual recurrente</span></div>
       <div class="card stat"><span class="v">${R.all.due}</span><span class="l">Por vencer o en gracia</span></div>
       <div class="card stat"><span class="v">${R.all.locked}</span><span class="l">Bloqueadas o suspendidas</span></div></div>
     <div class="grid g3">${PRODUCT_KEYS.map((k) => { const p = PRODUCTS[k], r = R[k];
       return `<a class="card pcard" href="#/p/${k}" style="--pc:${p.color};color:inherit;text-decoration:none"><div class="head"><span class="ico">${p.icon}</span><h2>${p.name}</h2><span class="spacer"></span><span class="muted">${esc(p.units)}</span></div>
         <div class="row wrap"><div class="stat"><span class="v">${r.active}</span><span class="l">activos</span></div><div class="spacer"></div><div class="stat right"><span class="v">${cop(r.mrr)}</span><span class="l">al mes</span></div></div>
-        <p class="muted">${r.due} por vencer · ${r.locked} bloqueados</p></a>`; }).join('')}</div>
+        <p class="muted">${r.due} por vencer · ${r.locked} bloqueados · ${r.prospects} en prospecto o demo</p></a>`; }).join('')}</div>
     <div class="card"><div class="head"><h2>Para cobrar</h2><span class="muted">Vencen en 7 días, están en gracia, bloqueadas o suspendidas</span></div>
       ${cobrar.length ? `<div class="table-wrap"><table class="rt"><thead><tr><th>Producto</th><th>Instalación</th><th>Cliente</th><th>Vence</th><th>Estado</th><th class="right">Precio</th></tr></thead><tbody>${cobrar.map(({ i, e }) => filaCobro(i, e)).join('')}</tbody></table></div>` : '<div class="empty">Nada por cobrar por ahora 🎉</div>'}</div></div>`;
 }
@@ -100,11 +101,12 @@ function tablaClientes(list) {
 function vProducto(k) {
   const p = PRODUCTS[k], R = resumen(S.instalaciones)[k];
   const q = S.q.trim().toLowerCase();
-  const list = S.instalaciones.filter((i) => i.product === k && (!q || [i.name, i.domain, i.project, cli(i.cliente_id)?.name].join(' ').toLowerCase().includes(q)));
-  return `<div class="pband"><span class="ico">${p.icon}</span><div><h1>${p.name}</h1><p>${esc(p.hint)} · ${R.active} ${esc(p.units.toLowerCase())} activos · ${cop(R.mrr)} al mes</p></div><span class="spacer"></span><button class="btn" data-act="new-inst" data-p="${k}">+ Nuevo ${esc(p.unit.toLowerCase())}</button></div>
-    <div class="row wrap" style="margin-bottom:14px"><input class="search" data-q placeholder="Buscar ${esc(p.unit.toLowerCase())}, cliente o dirección…" aria-label="Buscar" value="${esc(S.q)}"></div>
+  const list = S.instalaciones.filter((i) => i.product === k && filtraEtapa(i) && (!q || [i.name, i.domain, i.project, cli(i.cliente_id)?.name].join(' ').toLowerCase().includes(q)));
+  return `<div class="pband"><span class="ico">${p.icon}</span><div><h1>${p.name}</h1><p>${esc(p.hint)} · ${R.active} ${esc(p.units.toLowerCase())} que pagan · ${R.prospects} en prospecto o demo · ${cop(R.mrr)} al mes</p></div><span class="spacer"></span><button class="btn" data-act="new-inst" data-p="${k}">+ Nuevo ${esc(p.unit.toLowerCase())}</button></div>
+    <div class="row wrap" style="margin-bottom:14px"><input class="search" data-q placeholder="Buscar ${esc(p.unit.toLowerCase())}, cliente o dirección…" aria-label="Buscar" value="${esc(S.q)}"><select data-etapa class="search" style="max-width:200px" aria-label="Etapa">${[['', 'Todas las etapas'], ...Object.entries(STAGES)].map(([v, t]) => `<option value="${v}"${v === S.etapa ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
     <div class="card"><div class="table-wrap" id="tabla-inst">${tablaInst(list, p)}</div></div>`;
 }
+const filtraEtapa = (i) => !S.etapa || (i.stage || 'activo') === S.etapa;
 function tablaInst(list, p) {
   if (!list.length) return `<div class="empty">Sin ${esc(p.units.toLowerCase())} registrados.</div>`;
   return `<table class="rt"><thead><tr><th>${esc(p.unit)}</th><th>Cliente</th><th>Plan</th><th>Dirección / proyecto</th><th>Vence</th><th>Estado</th><th class="right">Precio</th></tr></thead><tbody>${list.map((i) => {
@@ -150,27 +152,90 @@ function formCliente(c = null) {
 }
 
 function formInst(i = null) {
-  const nuevo = !i?.id; const p = PRODUCTS[i.product]; const v = { billing_cycle: 'monthly', grace_days: DEFAULT_GRACE, active: true, suspended: false, price: '', plan: p.plans[0][0], ...i };
+  const nuevo = !i?.id; const p = PRODUCTS[i.product]; const v = { billing_cycle: 'monthly', grace_days: DEFAULT_GRACE, active: true, suspended: false, price: '', plan: p.plans[0][0], ...i, stage: i.stage || (nuevo ? 'prospecto' : 'activo') };
   const activos = S.clientes.filter((c) => c.active || c.id === v.cliente_id);
   if (!activos.length) { toast('Primero cree un cliente.', true); return; }
   const m = modal({ title: nuevo ? `Nuevo ${p.unit.toLowerCase()} · ${p.name}` : `${p.unit}: ${v.name}`, wide: true, color: p.color, body: `<form class="form" novalidate>
     <datalist id="planes">${p.plans.map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join('')}</datalist>
     ${nuevo ? select('Cliente *', 'cliente_id', [['', 'Elija…'], ...activos.map((c) => [c.id, c.name])], v.cliente_id, true) : `<div class="full muted">Cliente: <b>${esc(cli(v.cliente_id)?.name || '')}</b></div>`}
     ${field(`Nombre ${p.de} *`, 'name', v.name, { full: true })}
+    ${select('Etapa', 'stage', Object.entries(STAGES), v.stage)}<span class="muted" style="align-self:end;font-size:.82rem">Solo «Activo» cuenta como ingreso y cobranza. Un pago lo pasa a Activo.</span>
     ${field('Plan', 'plan', v.plan, { list: 'planes' })}${select('Ciclo de cobro', 'billing_cycle', Object.entries(CYCLES), v.billing_cycle)}
     ${field('Precio (COP)', 'price', v.price, { type: 'number', attrs: 'min="0" step="1" inputmode="numeric"' })}${field('Vence el', 'valid_until', v.valid_until, { type: 'date' })}
     ${field('Días de gracia', 'grace_days', v.grace_days, { type: 'number', attrs: 'min="0" max="60"' })}${field('Dirección web', 'domain', v.domain, { attrs: `placeholder="${esc(p.domainHint)}"` })}
     ${field('Proyecto de Firebase', 'project', v.project, { attrs: `placeholder="${esc(p.projectHint)}"` })}<span></span>
     ${field(`Correo ${p.de}`, 'email', v.email, { type: 'email' })}${field(`Teléfono ${p.de}`, 'phone', v.phone, { type: 'tel' })}
     ${check('Suspendida (bloqueo manual)', 'suspended', v.suspended)}${field('Motivo de la suspensión', 'suspended_reason', v.suspended_reason, { full: true })}
-    ${area('Notas', 'notes', v.notes)}${nuevo ? '' : check('Instalación activa', 'active', v.active)}<div class="err full" hidden></div></form>`,
-    footer: '<button class="btn" data-x2>Cancelar</button><button class="btn primary" data-save style="--pc:' + p.color + '">Guardar</button>' });
+    ${area('Notas', 'notes', v.notes)}${nuevo ? '' : check('Instalación activa', 'active', v.active)}<div class="err full" hidden></div></form>${nuevo ? '' : '<div id="hist"><h3>Pagos</h3><p class="muted">Cargando…</p></div>'}`,
+    footer: `<button class="btn" data-x2>Cancelar</button>${nuevo ? '' : '<button class="btn" data-pay>💰 Registrar pago</button>'}<button class="btn primary" data-save style="--pc:${p.color}">Guardar</button>` });
+  if (!nuevo) {
+    cargarHistorial(m, i.id);
+    $('[data-pay]', m.el).onclick = () => { m.close(); formPago(S.instalaciones.find((x) => x.id === i.id)); };
+  }
   $('[data-x2]', m.el).onclick = m.close;
   $('[data-save]', m.el).onclick = (ev) => enviar(ev.target, m, async () => {
     const o = formData(m.el); o.product = i.product; if (!nuevo) o.cliente_id = v.cliente_id; else o.active = true;
+    if (o.stage === 'activo' && nuevo && !o.valid_until) throw new Error('Un cliente activo necesita fecha de vencimiento; si aún no paga, déjelo como prospecto o demostración y registre su primer pago.');
     const saved = await guardarInstalacion(cleanInstalacion(o), nuevo ? null : i);
     S.instalaciones = [...S.instalaciones.filter((x) => x.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name, 'es'));
     toast(`${p.unit} guardado`); m.close(); render();
+  });
+}
+
+const filaPago = (x, conInst = false) => {
+  const i = S.instalaciones.find((y) => y.id === x.instalacion_id), c = cli(x.cliente_id), p = PRODUCTS[x.product];
+  return `<tr><td data-l="Fecha">${esc(x.date)}</td>${conInst ? `<td data-l="Producto">${p ? chip(p) : ''}</td><td data-l="Instalación"><b>${esc(i?.name || '—')}</b><br><small>${esc(c?.name || '')}</small></td>` : ''}
+    <td data-l="Valor" class="right">${cop(x.amount)}</td><td data-l="Medio">${esc(METHODS[x.method] || x.method)}${x.reference ? `<br><small>${esc(x.reference)}</small>` : ''}</td>
+    <td data-l="Cubre">${esc(x.period_from)} → ${esc(x.period_to)}<br><small>${x.months} mes(es)${x.restart ? ' · reactivación' : ''}</small></td><td data-l="Registró"><small>${esc(x.by || '')}</small></td></tr>`;
+};
+const tablaPagos = (list, conInst) => list.length
+  ? `<div class="table-wrap"><table class="rt"><thead><tr><th>Fecha</th>${conInst ? '<th>Producto</th><th>Instalación</th>' : ''}<th class="right">Valor</th><th>Medio</th><th>Cubre</th><th>Registró</th></tr></thead><tbody>${list.map((x) => filaPago(x, conInst)).join('')}</tbody></table></div>`
+  : '<div class="empty">Aún no hay pagos registrados.</div>';
+
+async function cargarHistorial(m, id) {
+  const box = $('#hist', m.el); if (!box) return;
+  try { const l = await pagosDe(id); if (box.isConnected) box.innerHTML = `<h3 style="margin-bottom:8px">Pagos</h3>${tablaPagos(l, false)}`; }
+  catch (e) { if (box.isConnected) box.innerHTML = `<h3>Pagos</h3><div class="err">No se pudo cargar el historial: ${esc(e.message || e)}</div>`; }
+}
+async function cargarPagos() {
+  try { S.pagos = await pagosRecientes(100); } catch (e) { S.pagos = []; toast('No se pudieron cargar los pagos: ' + (e.message || e), true); }
+  if (S.user && route().page === 'pagos') render();
+}
+function vPagos() {
+  if (!S.pagos) return '<div class="empty">Cargando pagos…</div>';
+  const mes = today().slice(0, 7);
+  const delMes = S.pagos.filter((x) => x.date.startsWith(mes));
+  const porProducto = PRODUCT_KEYS.map((k) => ({ p: PRODUCTS[k], total: delMes.filter((x) => x.product === k).reduce((a, x) => a + x.amount, 0) }));
+  return `<div class="stack"><div class="grid g4">
+    <div class="card stat"><span class="v">${cop(delMes.reduce((a, x) => a + x.amount, 0))}</span><span class="l">Cobrado este mes</span></div>
+    ${porProducto.map(({ p, total }) => `<div class="card stat" style="--pc:${p.color};border-top:4px solid ${p.color}"><span class="v">${cop(total)}</span><span class="l">${p.icon} ${p.name}</span></div>`).join('')}</div>
+    <div class="card"><div class="head"><h2>Últimos pagos</h2><span class="muted">Se muestran los 100 más recientes. Un pago no se edita ni se borra.</span></div>${tablaPagos(S.pagos, true)}</div></div>`;
+}
+
+function formPago(i) {
+  const p = PRODUCTS[i.product], sug = suggestPayment(i), hoy = today();
+  const m = modal({ title: `Registrar pago · ${i.name}`, color: p.color, body: `<form class="form" novalidate>
+    <div class="full muted">Vence hoy: <b>${esc(i.valid_until || 'sin fecha (primer pago)')}</b> · ${esc(CYCLES[i.billing_cycle])} · precio ${cop(i.price)}</div>
+    ${field('Fecha del pago *', 'date', hoy, { type: 'date' })}${field('Meses que cubre *', 'months', sug.months, { type: 'number', attrs: 'min="1" max="24"' })}
+    ${field('Valor recibido (COP) *', 'amount', sug.amount || '', { type: 'number', attrs: 'min="1" step="1" inputmode="numeric"' })}${select('Medio de pago *', 'method', Object.entries(METHODS), 'transfer')}
+    ${field('Referencia (obligatoria con transferencia o tarjeta)', 'reference', '', { full: true })}
+    ${i.valid_until ? check('Reactivación: contar desde hoy y no desde el vencimiento anterior (solo si el cliente estuvo suspendido o perdió el servicio)', 'restart', false) : ''}
+    ${field('Nota', 'note', '', { full: true })}
+    <div class="note full" id="prev"></div><div class="err full" hidden></div></form>`,
+    footer: '<button class="btn" data-x2>Cancelar</button><button class="btn primary" data-save>Registrar pago</button>' });
+  const prev = () => {
+    const o = formData(m.el); const meses = Number(o.months);
+    const base = paymentBase(i, hoy, { restart: !!o.restart });
+    $('#prev', m.el).textContent = Number.isInteger(meses) && meses >= 1 && meses <= 24 ? `Cubre desde ${base} hasta ${addMonths(base, meses)}. Estado resultante: Activo.` : 'Escriba los meses (1 a 24).';
+  };
+  m.el.addEventListener('input', prev); m.el.addEventListener('change', prev); prev();
+  $('[data-x2]', m.el).onclick = m.close;
+  $('[data-save]', m.el).onclick = (ev) => enviar(ev.target, m, async () => {
+    const pago = cleanPago(formData(m.el), i, hoy);
+    const r = await registrarPago(i, pago, S.user.email);
+    S.instalaciones = S.instalaciones.map((x) => (x.id === r.inst.id ? r.inst : x));
+    if (S.pagos) S.pagos = [r.pago, ...S.pagos];
+    toast('Pago registrado'); m.close(); render();
   });
 }
 
@@ -186,7 +251,12 @@ app.addEventListener('input', (e) => {
   if (!e.target.matches('[data-q]')) return;
   S.q = e.target.value; const r = route();
   if (r.page === 'clientes') { const q = S.q.trim().toLowerCase(); $('#tabla-clientes').innerHTML = tablaClientes(S.clientes.filter((c) => !q || [c.name, c.owner_name, c.owner_email, c.email, c.tax_id, ...instOf(c.id).map((i) => i.name)].join(' ').toLowerCase().includes(q))); }
-  else if (r.page === 'p') { const p = PRODUCTS[r.p], q = S.q.trim().toLowerCase(); $('#tabla-inst').innerHTML = tablaInst(S.instalaciones.filter((i) => i.product === r.p && (!q || [i.name, i.domain, i.project, cli(i.cliente_id)?.name].join(' ').toLowerCase().includes(q))), p); }
+  else if (r.page === 'p') { const p = PRODUCTS[r.p], q = S.q.trim().toLowerCase(); $('#tabla-inst').innerHTML = tablaInst(S.instalaciones.filter((i) => i.product === r.p && filtraEtapa(i) && (!q || [i.name, i.domain, i.project, cli(i.cliente_id)?.name].join(' ').toLowerCase().includes(q))), p); }
+});
+app.addEventListener('change', (e) => {
+  if (!e.target.matches('[data-etapa]')) return;
+  S.etapa = e.target.value; const r = route(), p = PRODUCTS[r.p], q = S.q.trim().toLowerCase();
+  $('#tabla-inst').innerHTML = tablaInst(S.instalaciones.filter((i) => i.product === r.p && filtraEtapa(i) && (!q || [i.name, i.domain, i.project, cli(i.cliente_id)?.name].join(' ').toLowerCase().includes(q))), p);
 });
 app.addEventListener('click', async (e) => {
   const t = e.target.closest('[data-act]'); if (!t) return;

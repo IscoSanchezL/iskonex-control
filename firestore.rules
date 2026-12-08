@@ -46,7 +46,7 @@ service cloud.firestore {
     match /instalaciones/{id} {
       function validInst(d) {
         return d.keys().hasOnly(['cliente_id', 'product', 'name', 'domain', 'project', 'plan', 'billing_cycle', 'price', 'valid_until', 'grace_days',
-                                 'email', 'phone', 'suspended', 'suspended_reason', 'active', 'notes', 'created_at', 'updated_at', 'last_payment_date', 'last_payment_amount'])
+                                 'email', 'phone', 'suspended', 'suspended_reason', 'active', 'notes', 'created_at', 'updated_at', 'last_payment_date', 'last_payment_amount', 'stage'])
           && d.keys().hasAll(['cliente_id', 'product', 'name', 'plan', 'billing_cycle', 'price', 'valid_until', 'grace_days', 'suspended', 'active', 'created_at'])
           && d.product in ['hotelex', 'scrum', 'vertice']
           && reqStr(d, 'cliente_id', 1, 40)
@@ -54,6 +54,7 @@ service cloud.firestore {
           && reqStr(d, 'name', 1, 120)
           && str(d, 'domain', 120) && str(d, 'project', 80) && str(d, 'email', 120) && str(d, 'phone', 30) && str(d, 'suspended_reason', 200) && str(d, 'notes', 1000)
           && reqStr(d, 'plan', 1, 40)
+          && (!('stage' in d) || d.stage in ['prospecto', 'demo', 'activo', 'perdido'])
           && d.billing_cycle in ['monthly', 'annual']
           && d.price is number && d.price >= 0 && d.price <= 10000000000
           && dateOrEmpty(d, 'valid_until')

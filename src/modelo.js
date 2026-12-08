@@ -24,6 +24,9 @@ export const PRODUCTS = {
 };
 export const PRODUCT_KEYS = Object.keys(PRODUCTS);
 export const CYCLES = { monthly: 'Mensual', annual: 'Anual anticipado' };
+/** Etapa comercial de una instalación. Solo «activo» (quien ya pagó) genera ingreso y cobranza. Lo anterior a esta función no tenía etapa: cuenta como activo. */
+export const STAGES = { prospecto: 'Prospecto', demo: 'Demostración', activo: 'Activo', perdido: 'Perdido' };
+export const METHODS = { transfer: 'Transferencia', cash: 'Efectivo', card: 'Tarjeta', other: 'Otro' };
 export const WARN_DAYS = 7;
 export const DEFAULT_GRACE = 7;
 
@@ -88,6 +91,8 @@ export function cleanInstalacion(i) {
   if (valid_until && !isIso(valid_until)) throw new Error('La fecha de vencimiento no es válida.');
   const grace = i.grace_days === '' || i.grace_days === undefined ? DEFAULT_GRACE : Number(i.grace_days);
   if (!Number.isInteger(grace) || grace < 0 || grace > 60) throw new Error('Los días de gracia deben ser un entero entre 0 y 60.');
+  const stage = i.stage || 'activo';
+  if (!STAGES[stage]) throw new Error('La etapa no es válida.');
   const suspended = i.suspended === true || i.suspended === 'true';
   const suspended_reason = text(i.suspended_reason, 200, 'El motivo de la suspensión');
   if (suspended && suspended_reason.length < 5) throw new Error('Escriba el motivo de la suspensión (mínimo 5 caracteres).');
@@ -95,7 +100,7 @@ export function cleanInstalacion(i) {
     cliente_id: String(i.cliente_id).trim(), product: product.key,
     name: text(i.name, 120, `el nombre ${product.de}`, { required: true }),
     domain: domain(i.domain), project: text(i.project, 80, 'El proyecto de Firebase'),
-    plan, billing_cycle: i.billing_cycle || 'monthly', price, valid_until, grace_days: grace,
+    plan, stage, billing_cycle: i.billing_cycle || 'monthly', price, valid_until, grace_days: grace,
     email: mail(i.email, `El correo ${product.de}`), phone: phone(i.phone, `El teléfono ${product.de}`),
     suspended, suspended_reason: suspended ? suspended_reason : '',
     active: !(i.active === false || i.active === 'false'), notes: text(i.notes, 1000, 'Las notas'),
@@ -109,6 +114,8 @@ export function cleanInstalacion(i) {
  */
 export function estado(inst, hoy = today()) {
   if (!inst.active) return { status: 'inactive', label: 'Inactivo', level: '', days: null, billable: false };
+  const stage = inst.stage || 'activo';
+  if (stage !== 'activo') return { status: stage === 'perdido' ? 'lost' : stage, label: STAGES[stage] || stage, level: stage === 'perdido' ? '' : 'info', days: null, billable: false };
   if (inst.suspended) return { status: 'suspended', label: 'Suspendida', level: 'danger', days: null, billable: false };
   if (!inst.valid_until) return { status: 'none', label: 'Sin vencimiento', level: 'info', days: null, billable: true };
   const days = daysBetween(hoy, inst.valid_until);
@@ -119,22 +126,66 @@ export function estado(inst, hoy = today()) {
   return { status: 'active', label: 'Vigente', level: 'ok', days, billable: true };
 }
 export const needsCollection = (e) => ['due_soon', 'grace', 'locked', 'suspended'].includes(e.status);
+/** ¿Es una instalación de un cliente real (no inactiva, ni prospecto, demo o perdida)? */
+export const isLive = (e) => !['inactive', 'prospecto', 'demo', 'lost'].includes(e.status);
+export const isPipeline = (e) => ['prospecto', 'demo'].includes(e.status);
 
 /** Ingreso mensual recurrente de una instalación (las anuales se reparten en 12). Solo cuenta lo que hoy está generando. */
 export const mrr = (inst, e = estado(inst)) => (e.billable && inst.price > 0 ? (inst.billing_cycle === 'annual' ? inst.price / 12 : inst.price) : 0);
 
 /** Resumen por producto (y total) para el tablero. */
 export function resumen(instalaciones, hoy = today()) {
-  const out = Object.fromEntries(PRODUCT_KEYS.map((k) => [k, { total: 0, active: 0, mrr: 0, due: 0, locked: 0 }]));
+  const out = Object.fromEntries(PRODUCT_KEYS.map((k) => [k, { total: 0, active: 0, prospects: 0, mrr: 0, due: 0, locked: 0 }]));
   for (const i of instalaciones) {
     const r = out[i.product]; if (!r) continue;
     const e = estado(i, hoy);
-    r.total++; if (e.status !== 'inactive') r.active++;
+    r.total++; if (isLive(e)) r.active++; if (isPipeline(e)) r.prospects++;
     r.mrr += mrr(i, e);
     if (['due_soon', 'grace'].includes(e.status)) r.due++;
     if (['locked', 'suspended'].includes(e.status)) r.locked++;
   }
-  out.all = Object.values(out).reduce((a, r) => ({ total: a.total + r.total, active: a.active + r.active, mrr: a.mrr + r.mrr, due: a.due + r.due, locked: a.locked + r.locked }), { total: 0, active: 0, mrr: 0, due: 0, locked: 0 });
+  out.all = Object.values(out).reduce((a, r) => ({ total: a.total + r.total, active: a.active + r.active, prospects: a.prospects + r.prospects, mrr: a.mrr + r.mrr, due: a.due + r.due, locked: a.locked + r.locked }), { total: 0, active: 0, prospects: 0, mrr: 0, due: 0, locked: 0 });
+  return out;
+}
+
+/* ---------- pagos ---------- */
+/** Suma `n` meses sin salirse del mes (31 ene + 1 mes = 28 feb). Misma regla que Hotelex. */
+export function addMonths(iso, n) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const first = new Date(Date.UTC(y, m - 1 + n, 1));
+  const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  first.setUTCDate(Math.min(d, last));
+  return first.toISOString().slice(0, 10);
+}
+/**
+ * Desde dónde cuenta el pago. Se paga SIEMPRE desde el vencimiento original (los días de gracia no se regalan: si el cliente paga
+ * tarde, el periodo no se corre). Solo la «reactivación» explícita, o una instalación sin vencimiento (primer pago), cuenta desde hoy.
+ */
+export const paymentBase = (inst, hoy, { restart = false } = {}) => {
+  const v = inst.valid_until || hoy;
+  return restart || !inst.valid_until ? (v > hoy ? v : hoy) : v;
+};
+/** Meses y valor sugeridos según el ciclo de cobro. */
+export const suggestPayment = (inst) => (inst.billing_cycle === 'annual' ? { months: 12, amount: inst.price } : { months: 1, amount: inst.price });
+
+/** Valida un pago y calcula el periodo que cubre. `inst` es la instalación (cliente_id y producto salen de ella). */
+export function cleanPago(i, inst, hoy = today()) {
+  const date = String(i.date || '').trim();
+  if (!isIso(date)) throw new Error('La fecha del pago no es válida.');
+  const months = Number(i.months);
+  if (!Number.isInteger(months) || months < 1 || months > 24) throw new Error('Los meses deben ser un entero entre 1 y 24.');
+  const amount = Number(i.amount);
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 1e10) throw new Error('El valor del pago debe ser mayor que cero.');
+  const method = i.method || 'transfer';
+  if (!METHODS[method]) throw new Error('Elija el medio de pago.');
+  const reference = text(i.reference, 60, 'La referencia');
+  if (['transfer', 'card'].includes(method) && reference.length < 3) throw new Error('Con transferencia o tarjeta escriba la referencia del pago (mínimo 3 caracteres).');
+  const restart = i.restart === true || i.restart === 'true';
+  const period_from = paymentBase(inst, hoy, { restart });
+  const period_to = addMonths(period_from, months);
+  const out = { instalacion_id: inst.id, cliente_id: inst.cliente_id, product: inst.product, date, amount, months, method, period_from, period_to, restart };
+  if (reference) out.reference = reference;
+  const note = text(i.note, 200, 'La nota'); if (note) out.note = note;
   return out;
 }
 

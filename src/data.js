@@ -1,5 +1,5 @@
 // Acceso a los datos: clientes e instalaciones. Nada se borra (se desactiva).
-import { db, doc, getDoc, getDocs, setDoc, collection } from './firebase.js';
+import { db, doc, getDoc, getDocs, setDoc, collection, writeBatch, query, where, orderBy, limit } from './firebase.js';
 import { nowTs } from './modelo.js';
 
 const newId = () => doc(collection(db, 'clientes')).id; // id automático de Firestore (sirve para cualquier colección)
@@ -26,3 +26,31 @@ async function guardar(col, id, data, previo) {
 }
 export const guardarCliente = (data, previo) => guardar('clientes', previo?.id, data, previo);
 export const guardarInstalacion = (data, previo) => guardar('instalaciones', previo?.id, data, previo);
+
+/* ---------- pagos ---------- */
+const porFecha = (a, b) => (b.created_at || '').localeCompare(a.created_at || '');
+/** Historial de una instalación (consulta por un solo campo: no necesita índice). */
+export async function pagosDe(instId) {
+  const s = await getDocs(query(collection(db, 'pagos'), where('instalacion_id', '==', instId)));
+  return s.docs.map((d) => ({ id: d.id, ...d.data() })).sort(porFecha);
+}
+/** Los últimos pagos de todos los productos. */
+export async function pagosRecientes(n = 100) {
+  const s = await getDocs(query(collection(db, 'pagos'), orderBy('created_at', 'desc'), limit(n)));
+  return s.docs.map((d) => ({ id: d.id, ...d.data() }));
+}
+/**
+ * Registra el pago Y renueva la instalación en un solo paso (todo o nada): si falla una parte, no queda ni el pago suelto
+ * ni un vencimiento extendido sin pago. El pago es inmutable; la instalación pasa a «activo» y su vencimiento al fin del periodo cubierto.
+ */
+export async function registrarPago(inst, pago, by) {
+  const ts = nowTs();
+  const pref = doc(collection(db, 'pagos'));
+  const body = { ...pago, by, created_at: ts };
+  const cambios = { valid_until: pago.period_to, last_payment_date: pago.date, last_payment_amount: pago.amount, stage: 'activo', updated_at: ts };
+  const b = writeBatch(db);
+  b.set(pref, body);
+  b.update(doc(db, 'instalaciones', inst.id), cambios);
+  await b.commit();
+  return { pago: { id: pref.id, ...body }, inst: { ...inst, ...cambios } };
+}
