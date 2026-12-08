@@ -1,0 +1,15 @@
+{
+  // Worker aparte (sin ruta pública): aviso diario de cobranza por Telegram. Deploy: `npx wrangler deploy -c worker-avisos/wrangler.jsonc`
+  // Secretos (los pone el dueño; nunca van en el código):
+  //   npx wrangler secret put GOOGLE_SERVICE_ACCOUNT -c worker-avisos/wrangler.jsonc   (JSON de una cuenta de servicio con SOLO el rol «Cloud Datastore Viewer»)
+  //   npx wrangler secret put TELEGRAM_BOT_TOKEN -c worker-avisos/wrangler.jsonc
+  //   npx wrangler secret put TELEGRAM_CHAT_ID -c worker-avisos/wrangler.jsonc
+  "name": "iskonex-control-avisos",
+  "main": "index.js",
+  "compatibility_date": "2025-01-01",
+  "vars": { "FIREBASE_PROJECT_ID": "iskonex-control" },
+  "workers_dev": false,
+  "preview_urls": false,
+  // 13:00 UTC = 8:00 a. m. en Colombia
+  "triggers": { "crons": ["0 13 * * *"] }
+}

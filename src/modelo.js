@@ -286,3 +286,27 @@ export function sincronia(inst, remota) {
   return ['plan', 'valid_until', 'grace_days', 'suspended'].every((k) => remota[k] === l[k]) ? 'ok' : 'desfasada';
 }
 export const SINCRONIA = { sin_licencia: 'Sin licencia en el hotel', ok: 'Sincronizada', desfasada: 'Desfasada: aplique la licencia' };
+
+/* ---------- aviso diario de cobranza (lo envía el Worker programado, solo al dueño) ---------- */
+/** Resumen para el dueño: quién está bloqueado, en gracia, por vencer o debe saldo. null si no hay nada que cobrar. Sin teléfonos ni correos. */
+export function resumenDiario(instalaciones, clientes, hoy = today(), max = 30) {
+  const cli = new Map(clientes.map((c) => [c.id, c]));
+  const grupos = [['Bloqueadas o suspendidas', ['locked', 'suspended']], ['En gracia', ['grace']], ['Vencen pronto', ['due_soon']], ['Saldos de sitios web', ['saldo']]];
+  const items = instalaciones.map((i) => ({ i, e: estado(i, hoy) })).filter((x) => needsCollection(x.e));
+  if (!items.length) return null;
+  const lines = [`Cobranza ISKONEX · ${hoy}`];
+  let n = 0, resto = 0;
+  for (const [titulo, sts] of grupos) {
+    const g = items.filter((x) => sts.includes(x.e.status)).sort((a, b) => (a.e.days ?? 0) - (b.e.days ?? 0));
+    if (!g.length) continue;
+    lines.push('', `${titulo} (${g.length})`);
+    for (const { i, e } of g) {
+      if (n >= max) { resto++; continue; }
+      n++;
+      const cuando = e.status === 'saldo' ? `saldo ${cop(e.saldo)}` : `${e.status === 'suspended' ? 'suspendida' : `vence ${i.valid_until || 'sin fecha'}`} · ${cop(i.price)}`;
+      lines.push(`- ${i.name} (${cli.get(i.cliente_id)?.name || 'sin cliente'}) · ${cuando}`);
+    }
+  }
+  if (resto) lines.push('', `y ${resto} más en Control.`);
+  return lines.join('\n');
+}

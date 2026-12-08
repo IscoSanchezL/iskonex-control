@@ -30,6 +30,6 @@ Consola privada del dueño de ISKONEX (`control.iskonex.com`). Una sola platafor
 - Producción: `npm run build` exige la variable `FIREBASE_CONFIG` (JSON de la app web de `iskonex-control`); Cloudflare Workers Builds publica con `npx wrangler deploy`.
 
 ## Pendiente (fases)
-1. Hecho: etapas y pagos. Falta: recordatorios de cobranza (aviso por correo o Telegram), reportes por mes y exportar.
-2. Aplicar la licencia a cada hotel desde Control (segunda app de Firebase con el Google del dueño; requiere autorizar `control.iskonex.com` en la clave de API y en los dominios de Auth de cada hotel).
+1. Hecho: etapas y pagos; botón «Recordar» (WhatsApp/correo) en «Para cobrar»; aviso diario por Telegram al dueño (`worker-avisos/`, Worker aparte con cron, sin ruta pública; secretos `GOOGLE_SERVICE_ACCOUNT` de solo lectura, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` los pone el dueño con `wrangler secret put`). Falta: reportes por mes y exportar.
+2. Licencia por hotel desde Control: hecha (sección «Licencias»; `src/licencia.js` usa una segunda app de Firebase con el Google del dueño; la ficha del hotel guarda `firebase_config`; Hotelex lee `license/current`). Requiere en cada hotel: reglas publicadas, `license_admins/{correo}` creado a mano, y `control.iskonex.com` autorizado en la clave de API y en los dominios de Auth.
 3. Scrum y Vértice aún no tienen bloqueo por licencia.
