@@ -34,8 +34,8 @@ const step = async (name, fn) => {
   });
 
   console.log('— Clientes');
-  await step('menú: Resumen, Clientes y los tres productos separados', async () => {
-    const n = (await p.locator('.nav a').allInnerTexts()).join(' | '); return { fail: !/Hotelex/.test(n) || !/Scrum/.test(n) || !/Vértice/.test(n), msg: n.replace(/\n/g, ' ') };
+  await step('menú: Resumen, Clientes y los cuatro productos separados', async () => {
+    const n = (await p.locator('.nav a').allInnerTexts()).join(' | '); return { fail: !/Hotelex/.test(n) || !/Scrum/.test(n) || !/Vértice/.test(n) || !/Web/.test(n), msg: n.replace(/\n/g, ' ') };
   });
   await ir('#/clientes');
   await step('crear cliente con propietario, correo y teléfono', async () => {
@@ -65,7 +65,7 @@ const step = async (name, fn) => {
   });
   await step('cada producto pinta su propio color (banda y menú)', async () => {
     const col = async (k) => { await ir(`#/p/${k}`); return p.locator('.pband').evaluate((e) => getComputedStyle(e).backgroundImage); };
-    const [a, c, d] = [await col('hotelex'), await col('scrum'), await col('vertice')]; return { fail: new Set([a, c, d]).size !== 3, msg: 'tres colores distintos' };
+    const [a, c, d, w] = [await col('hotelex'), await col('scrum'), await col('vertice'), await col('web')]; return { fail: new Set([a, c, d, w]).size !== 4, msg: 'cuatro colores distintos' };
   });
   await step('el cliente muestra sus tres productos con chips de colores', async () => {
     await ir('#/clientes'); const t = await p.locator('#tabla-clientes').innerText(); return { fail: !/Hotelex/.test(t) || !/Scrum/.test(t) || !/Vértice/.test(t), msg: t.replace(/\n/g, ' ').slice(0, 100) };
@@ -116,6 +116,42 @@ const step = async (name, fn) => {
     await ir('#/p/hotelex'); await fila('Hotel Demo').click(); await p.waitForSelector('#hist table'); const h = await p.locator('#hist').innerText();
     await p.click('.modal [data-pay]'); await p.waitForSelector('.modal [name=amount]'); const rest = await p.locator('.modal [name=restart]').count();
     await p.keyboard.press('Escape'); return { fail: !/TRF-9/.test(h) || rest !== 1, msg: h.replace(/\n/g, ' ').slice(0, 70) };
+  });
+  console.log('— Sitios web: anticipo y saldo a la entrega');
+  const clienteId = async () => p.locator('.modal [name=cliente_id] option', { hasText: 'Grupo Mar SAS' }).getAttribute('value');
+  await step('crear un sitio web: nace en «Cotización» y el saldo es todo el valor', async () => {
+    await ir('#/p/web'); await p.click('[data-act=new-inst][data-p=web]'); await p.waitForSelector('.modal');
+    const opts = await p.locator('.modal [name=stage] option').allInnerTexts(); const sinCiclo = await p.locator('.modal [name=billing_cycle]').count();
+    await llenar({ cliente_id: await clienteId(), name: 'Sitio Mar', price: 3000000, domain: 'www.mar.example.com' }); await guardar();
+    const t = (await p.locator('#tabla-inst').innerText()).replace(/\n/g, ' ');
+    return { fail: !opts.includes('Cotización') || !opts.includes('Entregado') || sinCiclo !== 0 || !/Sitio Mar/.test(t) || !/3\.000\.000[\s\S]*3\.000\.000/.test(t) || !/Cotización/.test(t), msg: t.slice(0, 100) };
+  });
+  await step('anticipo manual con referencia: pasa a «En desarrollo» y baja el saldo', async () => {
+    await fila('Sitio Mar').click(); await p.waitForSelector('.modal'); await p.click('.modal [data-pay]'); await p.waitForSelector('.modal [name=kind]');
+    await llenar({ kind: 'anticipo', amount: 1500000, method: 'transfer' }); await guardar(); const e = await p.locator('.modal .err').innerText();
+    await llenar({ reference: 'ANT-1' }); await guardar(); await p.waitForTimeout(300);
+    const t = (await fila('Sitio Mar').innerText()).replace(/\n/g, ' ');
+    return { fail: !/referencia/.test(e) || !/En desarrollo/.test(t) || !/1\.500\.000[\s\S]*1\.500\.000/.test(t), msg: t.slice(0, 100) };
+  });
+  await step('un sitio en desarrollo no aparece en «Para cobrar»', async () => {
+    await ir('#/resumen'); const r = (await p.locator('main').innerText()).replace(/\n/g, ' '); return { fail: /Para cobrar[\s\S]*Sitio Mar/.test(r), msg: r.slice(0, 80) };
+  });
+  await step('el saldo a la entrega debe ser exacto y no puede pasarse', async () => {
+    await ir('#/p/web'); await fila('Sitio Mar').click(); await p.waitForSelector('.modal'); await p.click('.modal [data-pay]'); await p.waitForSelector('.modal [name=kind]');
+    await llenar({ kind: 'saldo', amount: 1000000, method: 'cash' }); await guardar(); const e1 = await p.locator('.modal .err').innerText();
+    await llenar({ kind: 'abono', amount: 2000000 }); await guardar(); const e2 = await p.locator('.modal .err').innerText();
+    return { fail: !/exactamente/.test(e1) || !/supera el saldo/.test(e2), msg: `${e1} | ${e2}` };
+  });
+  await step('el saldo exacto deja el sitio «Entregado» y «Pagado»; el historial lo muestra', async () => {
+    await llenar({ kind: 'saldo', amount: 1500000 }); await guardar(); await p.waitForTimeout(300);
+    const t = (await fila('Sitio Mar').innerText()).replace(/\n/g, ' ');
+    await fila('Sitio Mar').click(); await p.waitForSelector('#hist table'); const h = (await p.locator('#hist').innerText()).replace(/\n/g, ' '); await p.keyboard.press('Escape');
+    return { fail: !/Pagado/.test(t) || !/ANT-1/.test(h) || !/Anticipo/.test(h) || !/Saldo a la entrega/.test(h), msg: `${t.slice(0, 60)} | ${h.slice(0, 60)}` };
+  });
+  await step('el resumen y Pagos suman el sitio web sin tocar el ingreso mensual', async () => {
+    await ir('#/resumen'); const r = (await p.locator('main').innerText()).replace(/\n/g, ' ');
+    await ir('#/pagos'); await p.waitForSelector('table'); const g = (await p.locator('main').innerText()).replace(/\n/g, ' ');
+    return { fail: !/Web/.test(r) || !/entregados/.test(r) || !/478\.000/.test(r) || !/ANT-1/.test(g) || !/3\.000\.000/.test(g), msg: r.slice(0, 80) };
   });
   await step('los datos siguen ahí tras recargar la página', async () => {
     await p.reload(); await p.waitForSelector('.shell'); await ir('#/clientes'); const t = await p.locator('#tabla-clientes').innerText(); return { fail: !/Grupo Mar SAS/.test(t) };

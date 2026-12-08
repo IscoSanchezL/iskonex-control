@@ -46,9 +46,9 @@ service cloud.firestore {
     match /instalaciones/{id} {
       function validInst(d) {
         return d.keys().hasOnly(['cliente_id', 'product', 'name', 'domain', 'project', 'plan', 'billing_cycle', 'price', 'valid_until', 'grace_days',
-                                 'email', 'phone', 'suspended', 'suspended_reason', 'active', 'notes', 'created_at', 'updated_at', 'last_payment_date', 'last_payment_amount', 'stage'])
+                                 'email', 'phone', 'suspended', 'suspended_reason', 'active', 'notes', 'created_at', 'updated_at', 'last_payment_date', 'last_payment_amount', 'stage', 'paid_total'])
           && d.keys().hasAll(['cliente_id', 'product', 'name', 'plan', 'billing_cycle', 'price', 'valid_until', 'grace_days', 'suspended', 'active', 'created_at'])
-          && d.product in ['hotelex', 'scrum', 'vertice']
+          && d.product in ['hotelex', 'scrum', 'vertice', 'web']
           && reqStr(d, 'cliente_id', 1, 40)
           && exists(/databases/$(database)/documents/clientes/$(d.cliente_id))
           && reqStr(d, 'name', 1, 120)
@@ -62,6 +62,7 @@ service cloud.firestore {
           && d.suspended is bool && (d.suspended == false || (d.keys().hasAny(['suspended_reason']) && d.suspended_reason.size() >= 5))
           && d.active is bool && d.created_at is string && d.created_at.size() == 19
           && (!('last_payment_date' in d) || dateOrEmpty(d, 'last_payment_date'))
+          && (!('paid_total' in d) || (d.paid_total is number && d.paid_total >= 0 && d.paid_total <= 10000000000))
           && (!('last_payment_amount' in d) || (d.last_payment_amount is number && d.last_payment_amount > 0));
       }
       allow read: if isAdmin();
@@ -77,14 +78,27 @@ service cloud.firestore {
     /* ---------- pagos: historial inmutable (se crean desde la pantalla de cobros) ---------- */
     match /pagos/{id} {
       allow read: if isAdmin();
+      // Licencias (hotelex, scrum, vertice): meses y periodo cubierto. Sitios web: anticipo, abono o saldo, sin meses ni periodo.
+      function pagoComun(d) {
+        return d.amount is number && d.amount > 0 && d.amount <= 10000000000
+          && d.method in ['transfer', 'cash', 'card', 'other']
+          && exists(/databases/$(database)/documents/instalaciones/$(d.instalacion_id));
+      }
+      function pagoLicencia(d) {
+        return d.keys().hasOnly(['instalacion_id', 'cliente_id', 'product', 'date', 'amount', 'months', 'method', 'reference', 'period_from', 'period_to', 'restart', 'note', 'by', 'created_at'])
+          && d.keys().hasAll(['instalacion_id', 'cliente_id', 'product', 'date', 'amount', 'months', 'method', 'period_from', 'period_to', 'created_at'])
+          && d.product in ['hotelex', 'scrum', 'vertice']
+          && d.months is int && d.months >= 1 && d.months <= 24;
+      }
+      function pagoWeb(d) {
+        return d.keys().hasOnly(['instalacion_id', 'cliente_id', 'product', 'kind', 'date', 'amount', 'method', 'reference', 'note', 'by', 'created_at'])
+          && d.keys().hasAll(['instalacion_id', 'cliente_id', 'product', 'kind', 'date', 'amount', 'method', 'created_at'])
+          && d.product == 'web'
+          && d.kind in ['anticipo', 'saldo', 'abono'];
+      }
       allow create: if isAdmin()
-        && request.resource.data.keys().hasOnly(['instalacion_id', 'cliente_id', 'product', 'date', 'amount', 'months', 'method', 'reference', 'period_from', 'period_to', 'restart', 'note', 'by', 'created_at'])
-        && request.resource.data.keys().hasAll(['instalacion_id', 'cliente_id', 'product', 'date', 'amount', 'months', 'method', 'period_from', 'period_to', 'created_at'])
-        && request.resource.data.product in ['hotelex', 'scrum', 'vertice']
-        && request.resource.data.amount is number && request.resource.data.amount > 0 && request.resource.data.amount <= 10000000000
-        && request.resource.data.months is int && request.resource.data.months >= 1 && request.resource.data.months <= 24
-        && request.resource.data.method in ['transfer', 'cash', 'card', 'other']
-        && exists(/databases/$(database)/documents/instalaciones/$(request.resource.data.instalacion_id));
+        && pagoComun(request.resource.data)
+        && (pagoLicencia(request.resource.data) || pagoWeb(request.resource.data));
       allow update, delete: if false;
     }
 

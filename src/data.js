@@ -20,7 +20,7 @@ async function guardar(col, id, data, previo) {
   const ref = doc(db, col, id || newId());
   const body = { ...data, created_at: previo?.created_at || nowTs(), updated_at: nowTs() };
   // conserva los campos que solo escribe el sistema (último pago)
-  for (const k of ['last_payment_date', 'last_payment_amount']) if (previo && previo[k] !== undefined) body[k] = previo[k];
+  for (const k of ['last_payment_date', 'last_payment_amount', 'paid_total']) if (previo && previo[k] !== undefined) body[k] = previo[k];
   await setDoc(ref, body);
   return { id: ref.id, ...body };
 }
@@ -48,6 +48,23 @@ export async function registrarPago(inst, pago, by) {
   const pref = doc(collection(db, 'pagos'));
   const body = { ...pago, by, created_at: ts };
   const cambios = { valid_until: pago.period_to, last_payment_date: pago.date, last_payment_amount: pago.amount, stage: 'activo', updated_at: ts };
+  const b = writeBatch(db);
+  b.set(pref, body);
+  b.update(doc(db, 'instalaciones', inst.id), cambios);
+  await b.commit();
+  return { pago: { id: pref.id, ...body }, inst: { ...inst, ...cambios } };
+}
+
+/**
+ * Pago de un sitio web (anticipo, abono o saldo): crea el pago y suma lo abonado en la ficha, todo o nada.
+ * El anticipo/abono pasa un sitio en cotización a «en desarrollo»; el saldo lo deja entregado. No toca ningún vencimiento.
+ */
+export async function registrarPagoWeb(inst, pago, by) {
+  const ts = nowTs();
+  const pref = doc(collection(db, 'pagos'));
+  const body = { ...pago, by, created_at: ts };
+  const stage = pago.kind === 'saldo' ? 'activo' : ((inst.stage || 'activo') === 'prospecto' ? 'demo' : (inst.stage || 'activo'));
+  const cambios = { paid_total: (Number(inst.paid_total) || 0) + pago.amount, last_payment_date: pago.date, last_payment_amount: pago.amount, stage, updated_at: ts };
   const b = writeBatch(db);
   b.set(pref, body);
   b.update(doc(db, 'instalaciones', inst.id), cambios);

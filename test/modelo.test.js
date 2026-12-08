@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PRODUCTS, PRODUCT_KEYS, STAGES, cleanCliente, cleanInstalacion, cleanPago, addMonths, paymentBase, suggestPayment, estado, mrr, resumen, needsCollection, addDays, daysBetween, isIso } from '../src/modelo.js';
+import { PRODUCTS, PRODUCT_KEYS, STAGES, cleanCliente, cleanInstalacion, cleanPago, addMonths, paymentBase, suggestPayment, estado, mrr, resumen, needsCollection, addDays, daysBetween, isIso, cleanPagoWeb, saldoWeb, stageLabel, WEB_KINDS } from '../src/modelo.js';
 
 const inst = (o = {}) => ({ cliente_id: 'c1', product: 'hotelex', name: 'Hotel Mar', plan: 'pro', billing_cycle: 'monthly', price: 239000, valid_until: '2027-01-20', grace_days: 7, suspended: false, active: true, ...o });
 
 test('productos: Hotelex, Scrum y Vértice, cada uno con su color y nombre de unidad', () => {
-  assert.deepEqual(PRODUCT_KEYS, ['hotelex', 'scrum', 'vertice']);
-  assert.deepEqual(PRODUCT_KEYS.map((k) => PRODUCTS[k].unit), ['Hotel', 'Empresa', 'Negocio']);
-  assert.equal(new Set(PRODUCT_KEYS.map((k) => PRODUCTS[k].color)).size, 3, 'colores distintos para distinguirlos');
+  assert.deepEqual(PRODUCT_KEYS, ['hotelex', 'scrum', 'vertice', 'web']);
+  assert.deepEqual(PRODUCT_KEYS.map((k) => PRODUCTS[k].unit), ['Hotel', 'Empresa', 'Negocio', 'Sitio']);
+  assert.equal(new Set(PRODUCT_KEYS.map((k) => PRODUCTS[k].color)).size, 4, 'colores distintos para distinguirlos');
 });
 
 test('fechas', () => {
@@ -122,4 +122,30 @@ test('pagos: validaciones y valores sugeridos', () => {
   assert.equal(p.amount, 239000); assert.equal(p.reference, 'TRF-1'); assert.equal(p.note, 'ok'); assert.equal(p.product, 'hotelex'); assert.equal(p.cliente_id, 'c1');
   assert.deepEqual(suggestPayment(inst({ price: 100 })), { months: 1, amount: 100 });
   assert.deepEqual(suggestPayment(inst({ billing_cycle: 'annual', price: 1200 })), { months: 12, amount: 1200 });
+});
+
+test('sitio web: el valor del proyecto y los abonos dan el saldo; solo lo entregado con saldo se cobra', () => {
+  const web = (o = {}) => inst({ product: 'web', plan: 'proyecto', price: 3000000, valid_until: '', ...o });
+  assert.equal(saldoWeb(web({ paid_total: 1000000 })), 2000000); assert.equal(saldoWeb(web()), 3000000); assert.equal(saldoWeb(web({ paid_total: 9e9 })), 0);
+  assert.equal(stageLabel('web', 'prospecto'), 'Cotización'); assert.equal(stageLabel('web', 'demo'), 'En desarrollo'); assert.equal(stageLabel('web', 'activo'), 'Entregado');
+  assert.equal(stageLabel('hotelex', 'demo'), 'Demostración');
+  const cot = estado(web({ stage: 'prospecto' })), dev = estado(web({ stage: 'demo', paid_total: 1500000 })), ent = estado(web({ stage: 'activo', paid_total: 1500000 })), pag = estado(web({ stage: 'activo', paid_total: 3000000 }));
+  assert.deepEqual([cot.status, dev.status, ent.status, pag.status], ['prospecto', 'desarrollo', 'saldo', 'pagado']);
+  assert.ok(needsCollection(ent) && !needsCollection(dev) && !needsCollection(pag) && !needsCollection(cot), 'solo el entregado con saldo se cobra');
+  assert.equal(ent.saldo, 1500000); assert.equal(mrr(web({ stage: 'activo' })), 0, 'un sitio no es ingreso mensual recurrente');
+  const r = resumen([web({ stage: 'activo', paid_total: 1000000 }), web({ stage: 'demo', paid_total: 500000 }), web({ stage: 'prospecto' }), web({ stage: 'perdido' })], '2026-12-08');
+  assert.equal(r.web.receivable, 2000000, 'solo cuenta el saldo del sitio ya entregado'); assert.equal(r.web.prospects, 1); assert.equal(r.web.active, 2); assert.equal(r.all.receivable, 2000000); assert.equal(r.all.mrr, 0);
+});
+
+test('pago de un sitio web: anticipo manual, abonos y saldo exacto; sin pasarse del saldo', () => {
+  const w = inst({ id: 'w1', product: 'web', price: 3000000, paid_total: 1000000 });
+  assert.deepEqual(Object.keys(WEB_KINDS), ['anticipo', 'saldo', 'abono']);
+  const a = cleanPagoWeb({ kind: 'anticipo', date: '2026-12-08', amount: '1500000', method: 'transfer', reference: 'TRF-5' }, { ...w, paid_total: 0 });
+  assert.equal(a.amount, 1500000); assert.equal(a.product, 'web'); assert.equal(a.kind, 'anticipo'); assert.ok(!('months' in a) && !('period_to' in a), 'no extiende vencimientos');
+  assert.throws(() => cleanPagoWeb({ kind: 'abono', date: '2026-12-08', amount: 2000001, method: 'cash' }, w), /supera el saldo/);
+  assert.throws(() => cleanPagoWeb({ kind: 'saldo', date: '2026-12-08', amount: 500000, method: 'cash' }, w), /exactamente/);
+  assert.equal(cleanPagoWeb({ kind: 'saldo', date: '2026-12-08', amount: 2000000, method: 'cash' }, w).kind, 'saldo');
+  assert.throws(() => cleanPagoWeb({ kind: 'anticipo', date: '2026-12-08', amount: 1, method: 'transfer' }, w), /referencia/);
+  assert.throws(() => cleanPagoWeb({ kind: 'anticipo', date: '2026-12-08', amount: 1, method: 'cash' }, { ...w, price: 0 }), /valor del proyecto/);
+  assert.throws(() => cleanPagoWeb({ kind: 'x', date: '2026-12-08', amount: 1, method: 'cash' }, w), /anticipo/);
 });

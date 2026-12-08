@@ -96,4 +96,24 @@ no('medio de pago inventado', () => setDoc(doc(dueno(), 'pagos', 'p3'), pago({ m
 no('los pagos NO se editan', () => updateDoc(doc(dueno(), 'pagos', 'p1'), { amount: 1 }));
 no('los pagos NO se borran', () => deleteDoc(doc(dueno(), 'pagos', 'p1')));
 no('un no administrador no registra pagos', () => setDoc(doc(ctx(OTRO), 'pagos', 'p9'), pago()));
+/* ---------- sitios web: anticipo, abonos y saldo ---------- */
+const web = (o = {}) => inst({ product: 'web', plan: 'proyecto', price: 3000000, valid_until: '', stage: 'prospecto', ...o });
+const pagoWeb = (o = {}) => ({ instalacion_id: 'w1', cliente_id: 'c1', product: 'web', kind: 'anticipo', date: '2026-12-08', amount: 1500000, method: 'transfer', reference: 'TRF-9', created_at: TS, ...o });
+ok('crear un sitio web (sin vencimiento)', () => setDoc(doc(dueno(), 'instalaciones', 'w1'), web()));
+no('un producto inventado', () => setDoc(doc(dueno(), 'instalaciones', 'w9'), web({ product: 'blog' })));
+no('lo abonado no puede ser negativo', () => setDoc(doc(dueno(), 'instalaciones', 'w9'), web({ paid_total: -1 })));
+ok('anticipo de un sitio web: pago sin meses ni periodo', () => setDoc(doc(dueno(), 'pagos', 'pw1'), pagoWeb()));
+ok('el anticipo y la ficha se guardan juntos', async () => {
+  const db = dueno(); const b = writeBatch(db);
+  b.set(doc(db, 'pagos', 'pw2'), pagoWeb({ by: 'dueno@control.test' }));
+  b.update(doc(db, 'instalaciones', 'w1'), { paid_total: 1500000, last_payment_date: '2026-12-08', last_payment_amount: 1500000, stage: 'demo', updated_at: '2026-12-08 10:00:00' });
+  await b.commit();
+});
+no('un pago web con concepto inventado', () => setDoc(doc(dueno(), 'pagos', 'pw3'), pagoWeb({ kind: 'regalo' })));
+no('un pago web con meses o periodo', () => setDoc(doc(dueno(), 'pagos', 'pw3'), pagoWeb({ months: 1, period_from: '2027-01-01', period_to: '2027-02-01' })));
+no('un pago web sin concepto', () => { const d = pagoWeb(); delete d.kind; return setDoc(doc(dueno(), 'pagos', 'pw3'), d); });
+no('un pago de licencia con concepto de sitio web', () => setDoc(doc(dueno(), 'pagos', 'pw3'), pago({ kind: 'anticipo' })));
+no('un pago de licencia sin meses', () => { const d = pago(); delete d.months; return setDoc(doc(dueno(), 'pagos', 'pw3'), d); });
+no('un pago de un sitio como si fuera hotelex sin periodo', () => setDoc(doc(dueno(), 'pagos', 'pw3'), pagoWeb({ product: 'hotelex' })));
+
 no('colección desconocida denegada', () => setDoc(doc(dueno(), 'secretos', 'x'), { a: 1 }));

@@ -21,12 +21,25 @@ export const PRODUCTS = {
     plans: [['por-definir', 'Por definir']],
     hint: 'Ventas e inventario para tiendas y almacenes', domainHint: 'vertice.iskonex.com', projectHint: 'iskonex-store',
   },
+  web: {
+    key: 'web', name: 'Web', unit: 'Sitio', units: 'Sitios', de: 'del sitio', color: '#d9822b', soft: '#fbebd7', icon: '🌐', kind: 'proyecto',
+    plans: [['proyecto', 'Proyecto web']],
+    hint: 'Páginas web para clientes: anticipo y saldo a la entrega', domainHint: 'www.cliente.com', projectHint: 'hosting o repositorio',
+    // Un sitio no es una suscripción: la etapa cuenta el avance del proyecto.
+    stageLabels: { prospecto: 'Cotización', demo: 'En desarrollo', activo: 'Entregado', perdido: 'Perdido' },
+  },
 };
 export const PRODUCT_KEYS = Object.keys(PRODUCTS);
 export const CYCLES = { monthly: 'Mensual', annual: 'Anual anticipado' };
 /** Etapa comercial de una instalación. Solo «activo» (quien ya pagó) genera ingreso y cobranza. Lo anterior a esta función no tenía etapa: cuenta como activo. */
 export const STAGES = { prospecto: 'Prospecto', demo: 'Demostración', activo: 'Activo', perdido: 'Perdido' };
 export const METHODS = { transfer: 'Transferencia', cash: 'Efectivo', card: 'Tarjeta', other: 'Otro' };
+export const WEB_KINDS = { anticipo: 'Anticipo', saldo: 'Saldo a la entrega', abono: 'Abono' };
+/** Nombre de la etapa según el producto (un sitio web dice «Cotización», «En desarrollo», «Entregado»). */
+export const stageLabel = (product, stage) => PRODUCTS[product]?.stageLabels?.[stage] || STAGES[stage] || stage;
+export const stageOptions = (product) => Object.keys(STAGES).map((k) => [k, stageLabel(product, k)]);
+/** Lo que falta por cobrar de un sitio web: valor del proyecto (el campo `price`) menos lo abonado. */
+export const saldoWeb = (inst) => Math.max(0, (Number(inst.price) || 0) - (Number(inst.paid_total) || 0));
 export const WARN_DAYS = 7;
 export const DEFAULT_GRACE = 7;
 
@@ -115,6 +128,13 @@ export function cleanInstalacion(i) {
 export function estado(inst, hoy = today()) {
   if (!inst.active) return { status: 'inactive', label: 'Inactivo', level: '', days: null, billable: false };
   const stage = inst.stage || 'activo';
+  if (inst.product === 'web') {
+    const saldo = saldoWeb(inst), base = { days: null, billable: false, saldo };
+    if (stage === 'prospecto') return { ...base, status: 'prospecto', label: 'Cotización', level: 'info' };
+    if (stage === 'demo') return { ...base, status: 'desarrollo', label: 'En desarrollo', level: 'info' };
+    if (stage === 'perdido') return { ...base, status: 'lost', label: 'Perdido', level: '' };
+    return saldo > 0 ? { ...base, status: 'saldo', label: 'Saldo por cobrar', level: 'warn' } : { ...base, status: 'pagado', label: 'Pagado', level: 'ok' };
+  }
   if (stage !== 'activo') return { status: stage === 'perdido' ? 'lost' : stage, label: STAGES[stage] || stage, level: stage === 'perdido' ? '' : 'info', days: null, billable: false };
   if (inst.suspended) return { status: 'suspended', label: 'Suspendida', level: 'danger', days: null, billable: false };
   if (!inst.valid_until) return { status: 'none', label: 'Sin vencimiento', level: 'info', days: null, billable: true };
@@ -125,7 +145,7 @@ export function estado(inst, hoy = today()) {
   if (days <= WARN_DAYS) return { status: 'due_soon', label: 'Vence pronto', level: 'warn', days, billable: true };
   return { status: 'active', label: 'Vigente', level: 'ok', days, billable: true };
 }
-export const needsCollection = (e) => ['due_soon', 'grace', 'locked', 'suspended'].includes(e.status);
+export const needsCollection = (e) => ['due_soon', 'grace', 'locked', 'suspended', 'saldo'].includes(e.status);
 /** ¿Es una instalación de un cliente real (no inactiva, ni prospecto, demo o perdida)? */
 export const isLive = (e) => !['inactive', 'prospecto', 'demo', 'lost'].includes(e.status);
 export const isPipeline = (e) => ['prospecto', 'demo'].includes(e.status);
@@ -135,16 +155,16 @@ export const mrr = (inst, e = estado(inst)) => (e.billable && inst.price > 0 ? (
 
 /** Resumen por producto (y total) para el tablero. */
 export function resumen(instalaciones, hoy = today()) {
-  const out = Object.fromEntries(PRODUCT_KEYS.map((k) => [k, { total: 0, active: 0, prospects: 0, mrr: 0, due: 0, locked: 0 }]));
+  const out = Object.fromEntries(PRODUCT_KEYS.map((k) => [k, { total: 0, active: 0, prospects: 0, mrr: 0, due: 0, locked: 0, receivable: 0 }]));
   for (const i of instalaciones) {
     const r = out[i.product]; if (!r) continue;
     const e = estado(i, hoy);
     r.total++; if (isLive(e)) r.active++; if (isPipeline(e)) r.prospects++;
-    r.mrr += mrr(i, e);
+    r.mrr += mrr(i, e); if (e.status === 'saldo') r.receivable += e.saldo;
     if (['due_soon', 'grace'].includes(e.status)) r.due++;
     if (['locked', 'suspended'].includes(e.status)) r.locked++;
   }
-  out.all = Object.values(out).reduce((a, r) => ({ total: a.total + r.total, active: a.active + r.active, prospects: a.prospects + r.prospects, mrr: a.mrr + r.mrr, due: a.due + r.due, locked: a.locked + r.locked }), { total: 0, active: 0, prospects: 0, mrr: 0, due: 0, locked: 0 });
+  out.all = Object.values(out).reduce((a, r) => ({ total: a.total + r.total, active: a.active + r.active, prospects: a.prospects + r.prospects, mrr: a.mrr + r.mrr, due: a.due + r.due, locked: a.locked + r.locked, receivable: a.receivable + r.receivable }), { total: 0, active: 0, prospects: 0, mrr: 0, due: 0, locked: 0, receivable: 0 });
   return out;
 }
 
@@ -184,6 +204,28 @@ export function cleanPago(i, inst, hoy = today()) {
   const period_from = paymentBase(inst, hoy, { restart });
   const period_to = addMonths(period_from, months);
   const out = { instalacion_id: inst.id, cliente_id: inst.cliente_id, product: inst.product, date, amount, months, method, period_from, period_to, restart };
+  if (reference) out.reference = reference;
+  const note = text(i.note, 200, 'La nota'); if (note) out.note = note;
+  return out;
+}
+
+/** Valida un pago de un sitio web: anticipo (valor manual), abonos y saldo a la entrega. No extiende ningún vencimiento. */
+export function cleanPagoWeb(i, inst) {
+  const kind = i.kind || 'anticipo';
+  if (!WEB_KINDS[kind]) throw new Error('Elija si es anticipo, abono o saldo.');
+  const date = String(i.date || '').trim();
+  if (!isIso(date)) throw new Error('La fecha del pago no es válida.');
+  const amount = Number(i.amount);
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 1e10) throw new Error('El valor del pago debe ser mayor que cero.');
+  const saldo = saldoWeb(inst);
+  if (!(Number(inst.price) > 0)) throw new Error('Primero escriba el valor del proyecto en la ficha del sitio.');
+  if (amount > saldo) throw new Error(`El valor supera el saldo pendiente (${cop(saldo)}).`);
+  if (kind === 'saldo' && amount !== saldo) throw new Error(`El saldo a la entrega debe ser exactamente ${cop(saldo)}. Si paga menos, regístrelo como abono.`);
+  const method = i.method || 'transfer';
+  if (!METHODS[method]) throw new Error('Elija el medio de pago.');
+  const reference = text(i.reference, 60, 'La referencia');
+  if (['transfer', 'card'].includes(method) && reference.length < 3) throw new Error('Con transferencia o tarjeta escriba la referencia del pago (mínimo 3 caracteres).');
+  const out = { instalacion_id: inst.id, cliente_id: inst.cliente_id, product: 'web', kind, date, amount, method };
   if (reference) out.reference = reference;
   const note = text(i.note, 200, 'La nota'); if (note) out.note = note;
   return out;
