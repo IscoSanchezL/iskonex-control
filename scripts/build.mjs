@@ -17,7 +17,10 @@ else {
   if (!process.env.FIREBASE_CONFIG) throw new Error('Falta FIREBASE_CONFIG: pegue el JSON de la app web de Firebase (proyecto iskonex-control) en las variables de compilación del Worker.');
   try { config = JSON.parse(process.env.FIREBASE_CONFIG); } catch { throw new Error('FIREBASE_CONFIG no es un JSON válido (copie el objeto de la app web de Firebase).'); }
   for (const k of ['apiKey', 'authDomain', 'projectId', 'appId']) if (!config[k]) throw new Error(`FIREBASE_CONFIG: falta «${k}».`);
-  if (!/^[A-Za-z0-9_-]{10,}$/.test(String(config.apiKey))) throw new Error('FIREBASE_CONFIG: la apiKey no es válida (¿se copió enmascarada con puntos?).');
+  if (!/^[A-Za-z0-9_-]{10,}$/.test(String(config.apiKey))) {
+    const k = String(config.apiKey); const raros = [...new Set([...k].filter((c) => !/[A-Za-z0-9_-]/.test(c)).map((c) => `U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`))];
+    throw new Error(`FIREBASE_CONFIG: la apiKey no es válida (largo ${k.length}; una clave de Firebase mide 39; caracteres no permitidos: ${raros.join(', ') || 'ninguno'}). ¿Se copió enmascarada con puntos o con espacios?`);
+  }
   if (config.projectId !== 'iskonex-control') throw new Error(`FIREBASE_CONFIG apunta al proyecto «${config.projectId}»: Control solo usa «iskonex-control».`);
 }
 
