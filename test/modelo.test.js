@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PRODUCTS, PRODUCT_KEYS, STAGES, cleanCliente, cleanInstalacion, cleanPago, addMonths, paymentBase, suggestPayment, estado, mrr, resumen, needsCollection, addDays, daysBetween, isIso, cleanPagoWeb, mensajeCobro, saldoWeb, stageLabel, WEB_KINDS } from '../src/modelo.js';
+import { PRODUCTS, PRODUCT_KEYS, STAGES, cleanCliente, cleanInstalacion, cleanPago, addMonths, paymentBase, suggestPayment, estado, mrr, resumen, needsCollection, addDays, daysBetween, isIso, cleanPagoWeb, mensajeCobro, cleanFirebaseConfig, saldoWeb, stageLabel, WEB_KINDS } from '../src/modelo.js';
 
 const inst = (o = {}) => ({ cliente_id: 'c1', product: 'hotelex', name: 'Hotel Mar', plan: 'pro', billing_cycle: 'monthly', price: 239000, valid_until: '2027-01-20', grace_days: 7, suspended: false, active: true, ...o });
 
@@ -158,4 +158,21 @@ test('recordatorio de cobranza: texto según estado; nada si está al día', () 
   assert.match(mensajeCobro(venc, c, estado(venc, '2027-02-01'), '2027-02-01'), /bloqueado/);
   const ok = inst({ valid_until: '2027-06-01' });
   assert.equal(mensajeCobro(ok, c, estado(ok, '2027-01-08')), null);
+});
+
+const FB = `const firebaseConfig = { apiKey: "AIzaSyA-0123456789abcdefghijklmnopqrstu", authDomain: "hotel-x.firebaseapp.com", projectId: "hotel-x", storageBucket: "hotel-x.appspot.com", appId: "1:123456789:web:abc123def456", extra: "no" };`;
+test('config de Firebase del hotel: acepta el bloque de la consola y solo guarda claves conocidas', () => {
+  const c = cleanFirebaseConfig(FB);
+  assert.equal(c.projectId, 'hotel-x'); assert.equal(c.extra, undefined); assert.equal(cleanFirebaseConfig(JSON.stringify(c)).appId, c.appId);
+  assert.equal(cleanFirebaseConfig('  '), null);
+});
+test('config de Firebase: rechaza claves privadas, apiKey enmascarada y datos que faltan', () => {
+  assert.throws(() => cleanFirebaseConfig('{"type":"service_account","private_key":"-----BEGIN PRIVATE KEY-----"}'), /clave privada/);
+  assert.throws(() => cleanFirebaseConfig(FB.replace(/AIza[^"]+/, 'AIza••••••••••••••••••••••••')), /apiKey/);
+  assert.throws(() => cleanFirebaseConfig(FB.replace('projectId: "hotel-x",', '')), /projectId/);
+  assert.throws(() => cleanFirebaseConfig(FB.replace('1:123456789:web:abc123def456', '1:1:android:abc')), /appId/);
+});
+test('config de Firebase: solo Hotelex la guarda', () => {
+  assert.equal(cleanInstalacion(inst({ firebase_config: FB })).firebase_config.projectId, 'hotel-x');
+  assert.equal(cleanInstalacion(inst({ product: 'scrum', firebase_config: FB })).firebase_config, undefined);
 });

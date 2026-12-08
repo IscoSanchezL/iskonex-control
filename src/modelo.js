@@ -91,6 +91,27 @@ export function cleanCliente(i) {
   };
 }
 
+const FB_KEYS = ['apiKey', 'authDomain', 'projectId', 'appId', 'storageBucket', 'messagingSenderId', 'measurementId'];
+/**
+ * Configuración web de Firebase del hotel (pública por diseño). Acepta el bloque tal como lo da la consola (JSON o `const firebaseConfig = {...}`)
+ * y devuelve solo las claves conocidas. Se niega si parece traer una clave privada o una apiKey enmascarada. Vacío → null.
+ */
+export function cleanFirebaseConfig(v) {
+  if (v && typeof v === 'object') v = JSON.stringify(v);
+  const raw = String(v ?? '').trim();
+  if (!raw) return null;
+  if (raw.length > 4000) throw new Error('La configuración de Firebase es demasiado larga.');
+  if (/-----BEGIN|private_key|client_secret|service_account|refresh_token/i.test(raw)) throw new Error('Eso parece una clave privada. Pegue solo el bloque firebaseConfig de la app web (es público).');
+  const out = {};
+  for (const m of raw.matchAll(/["']?([A-Za-z]+)["']?\s*:\s*["']([^"']*)["']/g)) if (FB_KEYS.includes(m[1])) out[m[1]] = m[2].trim();
+  for (const k of ['apiKey', 'authDomain', 'projectId', 'appId']) if (!out[k]) throw new Error(`Falta «${k}» en la configuración de Firebase.`);
+  if (!/^AIza[0-9A-Za-z_-]{20,60}$/.test(out.apiKey)) throw new Error('La apiKey no es válida (¿está enmascarada con puntos?).');
+  if (!/^[a-z0-9-]{4,60}$/.test(out.projectId)) throw new Error('El projectId no es válido.');
+  if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(out.authDomain)) throw new Error('El authDomain no es válido.');
+  if (!/^1:\d+:web:[0-9a-f]+$/.test(out.appId)) throw new Error('El appId no es válido (debe ser el de una app web: 1:…:web:…).');
+  return out;
+}
+
 export function cleanInstalacion(i) {
   const product = PRODUCTS[i.product];
   if (!product) throw new Error('Elija el producto.');
@@ -109,7 +130,9 @@ export function cleanInstalacion(i) {
   const suspended = i.suspended === true || i.suspended === 'true';
   const suspended_reason = text(i.suspended_reason, 200, 'El motivo de la suspensión');
   if (suspended && suspended_reason.length < 5) throw new Error('Escriba el motivo de la suspensión (mínimo 5 caracteres).');
+  const firebase_config = product.key === 'hotelex' ? cleanFirebaseConfig(i.firebase_config) : null;
   return {
+    ...(firebase_config && { firebase_config }),
     cliente_id: String(i.cliente_id).trim(), product: product.key,
     name: text(i.name, 120, `el nombre ${product.de}`, { required: true }),
     domain: domain(i.domain), project: text(i.project, 80, 'El proyecto de Firebase'),

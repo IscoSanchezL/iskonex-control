@@ -117,3 +117,14 @@ no('un pago de licencia sin meses', () => { const d = pago(); delete d.months; r
 no('un pago de un sitio como si fuera hotelex sin periodo', () => setDoc(doc(dueno(), 'pagos', 'pw3'), pagoWeb({ product: 'hotelex' })));
 
 no('colección desconocida denegada', () => setDoc(doc(dueno(), 'secretos', 'x'), { a: 1 }));
+
+/* ---------- configuración web de Firebase del hotel ---------- */
+const FBC = (o = {}) => ({ apiKey: 'AIzaSyA-0123456789abcdefghijklmnopqrstu', authDomain: 'hotel-x.firebaseapp.com', projectId: 'hotel-x', appId: '1:123456789:web:abc123def456', ...o });
+ok('hotel con configuración de Firebase válida', () => setDoc(doc(dueno(), 'instalaciones', 'fb1'), inst({ firebase_config: FBC() })));
+ok('hotel: editar y agregarle la configuración', () => updateDoc(doc(dueno(), 'instalaciones', 'i1'), { firebase_config: FBC({ storageBucket: 'hotel-x.appspot.com' }) }));
+no('la configuración solo vale en Hotelex', () => setDoc(doc(dueno(), 'instalaciones', 'fb2'), inst({ product: 'scrum', plan: 'por-definir', firebase_config: FBC() })));
+no('configuración con clave extra (clave privada)', () => setDoc(doc(dueno(), 'instalaciones', 'fb3'), inst({ firebase_config: FBC({ private_key: 'x' }) })));
+no('configuración sin apiKey', () => setDoc(doc(dueno(), 'instalaciones', 'fb4'), inst({ firebase_config: (({ apiKey, ...r }) => r)(FBC()) })));
+no('configuración con apiKey inválida', () => setDoc(doc(dueno(), 'instalaciones', 'fb5'), inst({ firebase_config: FBC({ apiKey: 'AIza••••' }) })));
+no('configuración que no es un mapa', () => setDoc(doc(dueno(), 'instalaciones', 'fb6'), inst({ firebase_config: 'texto' })));
+no('otra cuenta NO guarda la configuración', () => setDoc(doc(ctx(OTRO), 'instalaciones', 'fb7'), inst({ firebase_config: FBC() })));

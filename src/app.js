@@ -180,7 +180,8 @@ function formInst(i = null) {
     : `${field('Plan', 'plan', v.plan, { list: 'planes' })}${select('Ciclo de cobro', 'billing_cycle', Object.entries(CYCLES), v.billing_cycle)}
     ${field('Precio (COP)', 'price', v.price, { type: 'number', attrs: 'min="0" step="1" inputmode="numeric"' })}${field('Vence el', 'valid_until', v.valid_until, { type: 'date' })}
     ${field('Días de gracia', 'grace_days', v.grace_days, { type: 'number', attrs: 'min="0" max="60"' })}${field('Dirección web', 'domain', v.domain, { attrs: `placeholder="${esc(p.domainHint)}"` })}
-    ${field('Proyecto de Firebase', 'project', v.project, { attrs: `placeholder="${esc(p.projectHint)}"` })}<span></span>`}
+    ${field('Proyecto de Firebase', 'project', v.project, { attrs: `placeholder="${esc(p.projectHint)}"` })}<span></span>
+    ${p.key === 'hotelex' ? area('Configuración web de Firebase del hotel (pública; la de la app web, no una clave privada)', 'firebase_config', v.firebase_config ? JSON.stringify(v.firebase_config, null, 2) : '') : ''}`}
     ${field(`Correo ${p.de}`, 'email', v.email, { type: 'email' })}${field(`Teléfono ${p.de}`, 'phone', v.phone, { type: 'tel' })}
     ${web ? '' : `${check('Suspendida (bloqueo manual)', 'suspended', v.suspended)}${field('Motivo de la suspensión', 'suspended_reason', v.suspended_reason, { full: true })}`}
     ${area('Notas', 'notes', v.notes)}${nuevo ? '' : check(web ? 'Sitio activo' : 'Instalación activa', 'active', v.active)}<div class="err full" hidden></div></form>${nuevo ? '' : '<div id="hist"><h3>Pagos</h3><p class="muted">Cargando…</p></div>'}`,

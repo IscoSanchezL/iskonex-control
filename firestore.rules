@@ -46,7 +46,7 @@ service cloud.firestore {
     match /instalaciones/{id} {
       function validInst(d) {
         return d.keys().hasOnly(['cliente_id', 'product', 'name', 'domain', 'project', 'plan', 'billing_cycle', 'price', 'valid_until', 'grace_days',
-                                 'email', 'phone', 'suspended', 'suspended_reason', 'active', 'notes', 'created_at', 'updated_at', 'last_payment_date', 'last_payment_amount', 'stage', 'paid_total'])
+                                 'email', 'phone', 'suspended', 'suspended_reason', 'active', 'notes', 'created_at', 'updated_at', 'last_payment_date', 'last_payment_amount', 'stage', 'paid_total', 'firebase_config'])
           && d.keys().hasAll(['cliente_id', 'product', 'name', 'plan', 'billing_cycle', 'price', 'valid_until', 'grace_days', 'suspended', 'active', 'created_at'])
           && d.product in ['hotelex', 'scrum', 'vertice', 'web']
           && reqStr(d, 'cliente_id', 1, 40)
@@ -63,7 +63,21 @@ service cloud.firestore {
           && d.active is bool && d.created_at is string && d.created_at.size() == 19
           && (!('last_payment_date' in d) || dateOrEmpty(d, 'last_payment_date'))
           && (!('paid_total' in d) || (d.paid_total is number && d.paid_total >= 0 && d.paid_total <= 10000000000))
-          && (!('last_payment_amount' in d) || (d.last_payment_amount is number && d.last_payment_amount > 0));
+          && (!('last_payment_amount' in d) || (d.last_payment_amount is number && d.last_payment_amount > 0))
+          && (!('firebase_config' in d) || (d.product == 'hotelex' && validFbConfig(d.firebase_config)));
+      }
+      // Configuración web de Firebase de un hotel (pública por diseño): solo claves conocidas, todas de texto corto.
+      function validFbConfig(c) {
+        return c is map
+          && c.keys().hasOnly(['apiKey', 'authDomain', 'projectId', 'appId', 'storageBucket', 'messagingSenderId', 'measurementId'])
+          && c.keys().hasAll(['apiKey', 'authDomain', 'projectId', 'appId'])
+          && c.apiKey is string && c.apiKey.matches('^AIza[0-9A-Za-z_-]{20,60}$')
+          && c.authDomain is string && c.authDomain.size() <= 120
+          && c.projectId is string && c.projectId.matches('^[a-z0-9-]{4,60}$')
+          && c.appId is string && c.appId.matches('^1:[0-9]+:web:[0-9a-f]+$')
+          && (!('storageBucket' in c) || (c.storageBucket is string && c.storageBucket.size() <= 120))
+          && (!('messagingSenderId' in c) || (c.messagingSenderId is string && c.messagingSenderId.size() <= 30))
+          && (!('measurementId' in c) || (c.measurementId is string && c.measurementId.size() <= 30));
       }
       allow read: if isAdmin();
       allow create: if isAdmin() && validInst(request.resource.data);
