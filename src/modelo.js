@@ -106,10 +106,12 @@ export const HOTELEX_PLANS = {
   enterprise: { name: 'Enterprise', rooms: 31, users: 20, price: 305000, modules: MODULE_KEYS },
 };
 /** Topes, módulos y precio que se rellenan al elegir el plan (todo editable). `rooms` solo cambia el precio de Enterprise. */
-export function planDefaults(plan, rooms) {
+/** Plan anual: se pagan 10 mensualidades y se cubren 12 meses. */
+export const MESES_COBRADOS_ANUAL = 10;
+export function planDefaults(plan, rooms, cycle = 'monthly') {
   const d = HOTELEX_PLANS[plan]; if (!d) return null;
   const max_rooms = plan === 'enterprise' && Number.isInteger(Number(rooms)) && Number(rooms) > 0 ? Number(rooms) : d.rooms;
-  return { max_rooms, max_users: d.users, modules: Object.fromEntries(MODULE_KEYS.map((k) => [k, d.modules.includes(k)])), price: plan === 'enterprise' ? precioEnterprise(max_rooms) : d.price };
+  return { max_rooms, max_users: d.users, modules: Object.fromEntries(MODULE_KEYS.map((k) => [k, d.modules.includes(k)])), price: (plan === 'enterprise' ? precioEnterprise(max_rooms) : d.price) * (cycle === 'annual' ? MESES_COBRADOS_ANUAL : 1) };
 }
 /** Lista de entrega de un hotel nuevo: cada punto guarda la fecha en que se cumplió. */
 export const DELIVERY = [['cotizacion', 'Cotización aceptada'], ['contrato', 'Contrato firmado'], ['pago', 'Pago registrado'], ['firebase', 'Proyecto de Firebase creado'], ['reglas', 'Reglas publicadas'],

@@ -22,6 +22,7 @@ test('planes: topes, módulos y precio de cada plan', () => {
   assert.deepEqual([plus.max_rooms, plus.max_users, plus.price], [30, 10, 300000]);
   assert.ok(MODULE_KEYS.every((k) => plus.modules[k] === true));
   assert.equal(planDefaults('otro'), null);
+  assert.equal(planDefaults('start', undefined, 'annual').price, 1700000); assert.equal(planDefaults('enterprise', 45, 'annual').price, 3750000);
 });
 test('enterprise: $300.000 + $5.000 por habitación sobre 30', () => {
   assert.equal(precioEnterprise(30), 300000); assert.equal(precioEnterprise(31), 305000); assert.equal(precioEnterprise(45), 375000); assert.equal(precioEnterprise(60), 450000); assert.equal(precioEnterprise(10), 300000);
