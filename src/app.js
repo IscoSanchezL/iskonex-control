@@ -41,9 +41,9 @@ const count = (k) => S.instalaciones.filter((i) => i.product === k && isLive(est
 function nav(r) {
   const a = (href, on, inner, pc = '') => `<a href="${href}" class="${on ? 'on' : ''}" ${pc ? `style="--pc:${pc}"` : ''}>${inner}</a>`;
   return `<nav class="nav" aria-label="Principal">
-    ${a('#/resumen', r.page === 'resumen', '📊 Resumen')}${a('#/clientes', r.page === 'clientes', `👥 Clientes <span class="n">${S.clientes.filter((c) => c.active).length}</span>`)}${a('#/pagos', r.page === 'pagos', '💰 Pagos')}
+    ${a('#/resumen', r.page === 'resumen', 'Resumen')}${a('#/clientes', r.page === 'clientes', `Clientes <span class="n">${S.clientes.filter((c) => c.active).length}</span>`)}${a('#/pagos', r.page === 'pagos', 'Pagos')}
     <div class="sec">Productos</div>
-    ${PRODUCT_KEYS.map((k) => { const p = PRODUCTS[k]; return a(`#/p/${k}`, r.page === 'p' && r.p === k, `<span class="dot"></span>${p.icon} ${p.name}<span class="n">${count(k)}</span>`, p.color); }).join('')}</nav>`;
+    ${PRODUCT_KEYS.map((k) => { const p = PRODUCTS[k]; return a(`#/p/${k}`, r.page === 'p' && r.p === k, `<span class="dot"></span>${p.name}<span class="n">${count(k)}</span>`, p.color); }).join('')}</nav>`;
 }
 
 function render() {
@@ -54,12 +54,12 @@ function render() {
   if (r.page === 'pagos' && !S.pagos) cargarPagos();
   app.innerHTML = `<div class="shell" style="--pc:${pc}">
     <aside class="side${S.menu ? ' open' : ''}"><div class="brand"><img class="logo light" src="/img/logo.png" alt="ISKONEX"><img class="logo dark" src="/img/logo-blanco.png" alt="ISKONEX"><small>CONTROL</small></div>
-      ${nav(r)}<div class="who"><div class="muted">${esc(S.user.email)}</div><button class="btn sm" data-act="theme">🌓 Tema</button> <button class="btn sm" data-act="logout">Salir</button></div></aside>
+      ${nav(r)}<div class="who"><div class="muted">${esc(S.user.email)}</div><button class="btn sm" data-act="theme">Tema</button> <button class="btn sm" data-act="logout">Salir</button></div></aside>
     <div class="main"><div class="top"><button class="btn menu-btn icon-btn" data-act="menu" aria-label="Menú">☰</button><h1>${esc(titulo(r))}</h1><span class="spacer"></span></div>
     <main class="content">${body}</main></div></div>`;
   const s = $('[data-q]'); if (s) { s.value = S.q; }
 }
-const titulo = (r) => (r.page === 'resumen' ? 'Resumen' : r.page === 'clientes' ? 'Clientes' : r.page === 'pagos' ? 'Pagos' : `${PRODUCTS[r.p].icon} ${PRODUCTS[r.p].name}`);
+const titulo = (r) => (r.page === 'resumen' ? 'Resumen' : r.page === 'clientes' ? 'Clientes' : r.page === 'pagos' ? 'Pagos' : `${PRODUCTS[r.p].name}`);
 
 function vResumen() {
   const R = resumen(S.instalaciones);
@@ -71,14 +71,14 @@ function vResumen() {
       <div class="card stat"><span class="v">${R.all.due}</span><span class="l">Por vencer o en gracia</span></div>
       <div class="card stat"><span class="v">${R.all.locked}</span><span class="l">Bloqueadas o suspendidas</span></div></div>
     <div class="grid g4">${PRODUCT_KEYS.map((k) => { const p = PRODUCTS[k], r = R[k];
-      return `<a class="card pcard" href="#/p/${k}" style="--pc:${p.color};color:inherit;text-decoration:none"><div class="head"><span class="ico">${p.icon}</span><h2>${p.name}</h2><span class="spacer"></span><span class="muted">${esc(p.units)}</span></div>
+      return `<a class="card pcard" href="#/p/${k}" style="--pc:${p.color};color:inherit;text-decoration:none"><div class="head"><h2>${p.name}</h2><span class="spacer"></span><span class="muted">${esc(p.units)}</span></div>
         ${k === 'web'
         ? `<div class="row wrap"><div class="stat"><span class="v">${r.active}</span><span class="l">entregados</span></div><div class="spacer"></div><div class="stat right"><span class="v">${cop(r.receivable)}</span><span class="l">por cobrar</span></div></div>
         <p class="muted">${r.prospects} en cotización o desarrollo</p>`
         : `<div class="row wrap"><div class="stat"><span class="v">${r.active}</span><span class="l">activos</span></div><div class="spacer"></div><div class="stat right"><span class="v">${cop(r.mrr)}</span><span class="l">al mes</span></div></div>
         <p class="muted">${r.due} por vencer · ${r.locked} bloqueados · ${r.prospects} en prospecto o demo</p>`}</a>`; }).join('')}</div>
     <div class="card"><div class="head"><h2>Para cobrar</h2><span class="muted">Vencen en 7 días, están en gracia, bloqueadas, suspendidas o son sitios entregados con saldo</span></div>
-      ${cobrar.length ? `<div class="table-wrap"><table class="rt"><thead><tr><th>Producto</th><th>Instalación</th><th>Cliente</th><th>Vence</th><th>Estado</th><th class="right">Precio</th></tr></thead><tbody>${cobrar.map(({ i, e }) => filaCobro(i, e)).join('')}</tbody></table></div>` : '<div class="empty">Nada por cobrar por ahora 🎉</div>'}</div></div>`;
+      ${cobrar.length ? `<div class="table-wrap"><table class="rt"><thead><tr><th>Producto</th><th>Instalación</th><th>Cliente</th><th>Vence</th><th>Estado</th><th class="right">Precio</th></tr></thead><tbody>${cobrar.map(({ i, e }) => filaCobro(i, e)).join('')}</tbody></table></div>` : '<div class="empty">Nada por cobrar por ahora</div>'}</div></div>`;
 }
 function filaCobro(i, e) {
   const p = PRODUCTS[i.product], c = cli(i.cliente_id);
@@ -105,7 +105,7 @@ function vProducto(k) {
   const p = PRODUCTS[k], R = resumen(S.instalaciones)[k];
   const q = S.q.trim().toLowerCase();
   const list = S.instalaciones.filter((i) => i.product === k && filtraEtapa(i) && (!q || [i.name, i.domain, i.project, cli(i.cliente_id)?.name].join(' ').toLowerCase().includes(q)));
-  return `<div class="pband"><span class="ico">${p.icon}</span><div><h1>${p.name}</h1><p>${esc(p.hint)} · ${k === 'web' ? `${R.active} entregados · ${R.prospects} en cotización o desarrollo · ${cop(R.receivable)} por cobrar` : `${R.active} ${esc(p.units.toLowerCase())} que pagan · ${R.prospects} en prospecto o demo · ${cop(R.mrr)} al mes`}</p></div><span class="spacer"></span><button class="btn" data-act="new-inst" data-p="${k}">+ Nuevo ${esc(p.unit.toLowerCase())}</button></div>
+  return `<div class="pband"><div><h1>${p.name}</h1><p>${esc(p.hint)} · ${k === 'web' ? `${R.active} entregados · ${R.prospects} en cotización o desarrollo · ${cop(R.receivable)} por cobrar` : `${R.active} ${esc(p.units.toLowerCase())} que pagan · ${R.prospects} en prospecto o demo · ${cop(R.mrr)} al mes`}</p></div><span class="spacer"></span><button class="btn" data-act="new-inst" data-p="${k}">+ Nuevo ${esc(p.unit.toLowerCase())}</button></div>
     <div class="row wrap" style="margin-bottom:14px"><input class="search" data-q placeholder="Buscar ${esc(p.unit.toLowerCase())}, cliente o dirección…" aria-label="Buscar" value="${esc(S.q)}"><select data-etapa class="search" style="max-width:200px" aria-label="Etapa">${[['', 'Todas las etapas'], ...stageOptions(k)].map(([v, t]) => `<option value="${v}"${v === S.etapa ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
     <div class="card"><div class="table-wrap" id="tabla-inst">${tablaInst(list, p)}</div></div>`;
 }
@@ -130,7 +130,7 @@ function fichaCliente(id) {
   const m = modal({ title: c.name, wide: true, body: `
     <dl class="kv">${kv('NIT / documento', c.tax_id)}${kv('Propietario', c.owner_name)}${kv('Correo propietario', c.owner_email)}${kv('Teléfono propietario', c.owner_phone)}${kv('Correo de contacto', c.email)}${kv('Teléfono de contacto', c.phone)}${kv('Ciudad', c.city)}${kv('Notas', c.notes)}</dl>
     ${PRODUCT_KEYS.map((k) => { const p = PRODUCTS[k], l = ins.filter((i) => i.product === k);
-      return `<div class="card pcard" style="--pc:${p.color}"><div class="head"><span class="ico">${p.icon}</span><h3>${p.name}</h3><span class="spacer"></span><button class="btn sm" data-new="${k}">+ ${esc(p.unit)}</button></div>
+      return `<div class="card pcard" style="--pc:${p.color}"><div class="head"><h3>${p.name}</h3><span class="spacer"></span><button class="btn sm" data-new="${k}">+ ${esc(p.unit)}</button></div>
         ${l.length ? l.map((i) => `<div class="row wrap" style="padding:4px 0"><a href="#" data-edit="${i.id}"><b>${esc(i.name)}</b></a><span class="muted">${esc(i.plan)}</span><span class="spacer"></span>${badge(estado(i))}</div>`).join('') : `<span class="muted">Sin ${esc(p.units.toLowerCase())}.</span>`}</div>`; }).join('')}`,
     footer: '<button class="btn" data-edit-cli>Editar cliente</button>' });
   m.el.addEventListener('click', (e) => {
@@ -176,7 +176,7 @@ function formInst(i = null) {
     ${field(`Correo ${p.de}`, 'email', v.email, { type: 'email' })}${field(`Teléfono ${p.de}`, 'phone', v.phone, { type: 'tel' })}
     ${web ? '' : `${check('Suspendida (bloqueo manual)', 'suspended', v.suspended)}${field('Motivo de la suspensión', 'suspended_reason', v.suspended_reason, { full: true })}`}
     ${area('Notas', 'notes', v.notes)}${nuevo ? '' : check(web ? 'Sitio activo' : 'Instalación activa', 'active', v.active)}<div class="err full" hidden></div></form>${nuevo ? '' : '<div id="hist"><h3>Pagos</h3><p class="muted">Cargando…</p></div>'}`,
-    footer: `<button class="btn" data-x2>Cancelar</button>${nuevo ? '' : `<button class="btn" data-pay>💰 ${web ? 'Registrar anticipo o pago' : 'Registrar pago'}</button>`}<button class="btn primary" data-save style="--pc:${p.color}">Guardar</button>` });
+    footer: `<button class="btn" data-x2>Cancelar</button>${nuevo ? '' : `<button class="btn" data-pay>${web ? 'Registrar anticipo o pago' : 'Registrar pago'}</button>`}<button class="btn primary" data-save style="--pc:${p.color}">Guardar</button>` });
   if (!nuevo) {
     cargarHistorial(m, i.id);
     $('[data-pay]', m.el).onclick = () => { m.close(); formPago(S.instalaciones.find((x) => x.id === i.id)); };
@@ -217,7 +217,7 @@ function vPagos() {
   const porProducto = PRODUCT_KEYS.map((k) => ({ p: PRODUCTS[k], total: delMes.filter((x) => x.product === k).reduce((a, x) => a + x.amount, 0) }));
   return `<div class="stack"><div class="grid g4">
     <div class="card stat"><span class="v">${cop(delMes.reduce((a, x) => a + x.amount, 0))}</span><span class="l">Cobrado este mes</span></div>
-    ${porProducto.map(({ p, total }) => `<div class="card stat" style="--pc:${p.color};border-top:4px solid ${p.color}"><span class="v">${cop(total)}</span><span class="l">${p.icon} ${p.name}</span></div>`).join('')}</div>
+    ${porProducto.map(({ p, total }) => `<div class="card stat" style="--pc:${p.color};border-top:4px solid ${p.color}"><span class="v">${cop(total)}</span><span class="l">${p.name}</span></div>`).join('')}</div>
     <div class="card"><div class="head"><h2>Últimos pagos</h2><span class="muted">Se muestran los 100 más recientes. Un pago no se edita ni se borra.</span></div>${tablaPagos(S.pagos, true)}</div></div>`;
 }
 

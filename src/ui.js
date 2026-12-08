@@ -40,4 +40,4 @@ export function formData(root) {
 }
 
 export const badge = (e) => `<span class="badge${e.level ? ` b-${e.level}` : ''}">${esc(e.label)}${e.days !== null && e.days !== undefined && e.status !== 'inactive' && e.status !== 'suspended' ? ` · ${e.days >= 0 ? `${e.days} d` : `hace ${-e.days} d`}` : ''}</span>`;
-export const chip = (p) => `<span class="chip" style="--pc:${p.color}">${p.icon} ${esc(p.name)}</span>`;
+export const chip = (p) => `<span class="chip" style="--pc:${p.color}">${esc(p.name)}</span>`;

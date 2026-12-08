@@ -7,22 +7,22 @@
 /** Productos de ISKONEX. El orden es el del menú. `unit` es cómo se llama la instalación en ese producto. */
 export const PRODUCTS = {
   hotelex: {
-    key: 'hotelex', name: 'Hotelex', unit: 'Hotel', units: 'Hoteles', de: 'del hotel', color: '#2563eb', soft: '#e0e9ff', icon: '🏨',
+    key: 'hotelex', name: 'Hotelex', unit: 'Hotel', units: 'Hoteles', de: 'del hotel', color: '#2563eb', soft: '#e0e9ff',
     plans: [['start', 'Start'], ['pro', 'Pro'], ['plus', 'Plus'], ['enterprise', 'Enterprise']],
     hint: 'Sistema de gestión hotelera', domainHint: 'hotel.iskonex.com', projectHint: 'booking-…',
   },
   scrum: {
-    key: 'scrum', name: 'Scrum', unit: 'Empresa', units: 'Empresas', de: 'de la empresa', color: '#7b5bd6', soft: '#ece6fb', icon: '🧭',
+    key: 'scrum', name: 'Scrum', unit: 'Empresa', units: 'Empresas', de: 'de la empresa', color: '#7b5bd6', soft: '#ece6fb',
     plans: [['por-definir', 'Por definir']],
     hint: 'Gestión ágil de proyectos y equipos', domainHint: 'scrum.iskonex.com', projectHint: 'iskonex-407e2',
   },
   vertice: {
-    key: 'vertice', name: 'Vértice', unit: 'Negocio', units: 'Negocios', de: 'del negocio', color: '#0e8fc0', soft: '#dcf1fa', icon: '🏪',
+    key: 'vertice', name: 'Vértice', unit: 'Negocio', units: 'Negocios', de: 'del negocio', color: '#0e8fc0', soft: '#dcf1fa',
     plans: [['por-definir', 'Por definir']],
     hint: 'Ventas e inventario para tiendas y almacenes', domainHint: 'vertice.iskonex.com', projectHint: 'iskonex-store',
   },
   web: {
-    key: 'web', name: 'Web', unit: 'Sitio', units: 'Sitios', de: 'del sitio', color: '#d9822b', soft: '#fbebd7', icon: '🌐', kind: 'proyecto',
+    key: 'web', name: 'Web', unit: 'Sitio', units: 'Sitios', de: 'del sitio', color: '#d9822b', soft: '#fbebd7', kind: 'proyecto',
     plans: [['proyecto', 'Proyecto web']],
     hint: 'Páginas web para clientes: anticipo y saldo a la entrega', domainHint: 'www.cliente.com', projectHint: 'hosting o repositorio',
     // Un sitio no es una suscripción: la etapa cuenta el avance del proyecto.
