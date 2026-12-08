@@ -232,3 +232,19 @@ export function cleanPagoWeb(i, inst) {
 }
 
 export const cop = (n) => new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(Number(n) || 0);
+
+/* ---------- recordatorios de cobranza ---------- */
+/** Texto del recordatorio según el estado de cobro. Devuelve null si no hay nada que recordar. Sin enviar nada: lo copia o abre el dueño. */
+export function mensajeCobro(inst, cliente, e = estado(inst), hoy = today()) {
+  if (!needsCollection(e)) return null;
+  const quien = (cliente?.owner_name || cliente?.name || '').trim();
+  const saludo = quien ? `Hola ${quien}` : 'Hola';
+  const cosa = `${PRODUCTS[inst.product]?.name || ''} · ${inst.name}`.replace(/^ · /, '');
+  let cuerpo;
+  if (e.status === 'saldo') cuerpo = `el saldo de ${cosa} es ${cop(e.saldo)}, pagadero a la entrega.`;
+  else if (e.status === 'suspended') cuerpo = `el servicio de ${cosa} está suspendido. Escríbanos para reactivarlo.`;
+  else if (e.status === 'locked') cuerpo = `el servicio de ${cosa} está bloqueado por falta de pago (venció el ${inst.valid_until}). Valor: ${cop(inst.price)}.`;
+  else if (e.status === 'grace') cuerpo = `el servicio de ${cosa} venció el ${inst.valid_until} y está en días de gracia. Valor a pagar: ${cop(inst.price)}.`;
+  else cuerpo = `el servicio de ${cosa} vence el ${inst.valid_until} (${e.days === 0 ? 'hoy' : `en ${e.days} días`}). Valor a pagar: ${cop(inst.price)}.`;
+  return `${saludo}, le recordamos que ${cuerpo} Gracias. — ISKONEX`;
+}

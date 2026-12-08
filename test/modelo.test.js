@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PRODUCTS, PRODUCT_KEYS, STAGES, cleanCliente, cleanInstalacion, cleanPago, addMonths, paymentBase, suggestPayment, estado, mrr, resumen, needsCollection, addDays, daysBetween, isIso, cleanPagoWeb, saldoWeb, stageLabel, WEB_KINDS } from '../src/modelo.js';
+import { PRODUCTS, PRODUCT_KEYS, STAGES, cleanCliente, cleanInstalacion, cleanPago, addMonths, paymentBase, suggestPayment, estado, mrr, resumen, needsCollection, addDays, daysBetween, isIso, cleanPagoWeb, mensajeCobro, saldoWeb, stageLabel, WEB_KINDS } from '../src/modelo.js';
 
 const inst = (o = {}) => ({ cliente_id: 'c1', product: 'hotelex', name: 'Hotel Mar', plan: 'pro', billing_cycle: 'monthly', price: 239000, valid_until: '2027-01-20', grace_days: 7, suspended: false, active: true, ...o });
 
@@ -148,4 +148,14 @@ test('pago de un sitio web: anticipo manual, abonos y saldo exacto; sin pasarse 
   assert.throws(() => cleanPagoWeb({ kind: 'anticipo', date: '2026-12-08', amount: 1, method: 'transfer' }, w), /referencia/);
   assert.throws(() => cleanPagoWeb({ kind: 'anticipo', date: '2026-12-08', amount: 1, method: 'cash' }, { ...w, price: 0 }), /valor del proyecto/);
   assert.throws(() => cleanPagoWeb({ kind: 'x', date: '2026-12-08', amount: 1, method: 'cash' }, w), /anticipo/);
+});
+
+test('recordatorio de cobranza: texto según estado; nada si está al día', () => {
+  const c = { owner_name: 'Ana' };
+  const venc = inst({ valid_until: '2027-01-10' });
+  assert.match(mensajeCobro(venc, c, estado(venc, '2027-01-08'), '2027-01-08'), /vence el 2027-01-10 \(en 2 días\)/);
+  assert.match(mensajeCobro(venc, c, estado(venc, '2027-01-12'), '2027-01-12'), /días de gracia/);
+  assert.match(mensajeCobro(venc, c, estado(venc, '2027-02-01'), '2027-02-01'), /bloqueado/);
+  const ok = inst({ valid_until: '2027-06-01' });
+  assert.equal(mensajeCobro(ok, c, estado(ok, '2027-01-08')), null);
 });

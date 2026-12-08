@@ -1,7 +1,7 @@
 // ISKONEX Control · una sola consola para todos los clientes e instalaciones (Hotelex, Scrum, Vértice).
 import { auth, EMULATOR, loginGoogle, loginEmulador, signOut, onAuthStateChanged } from './firebase.js';
 import { esAdmin, cargarTodo, guardarCliente, guardarInstalacion, pagosDe, pagosRecientes, registrarPago, registrarPagoWeb } from './data.js';
-import { PRODUCTS, PRODUCT_KEYS, CYCLES, STAGES, METHODS, DEFAULT_GRACE, estado, needsCollection, isLive, resumen, cop, today, cleanCliente, cleanInstalacion, cleanPago, cleanPagoWeb, stageLabel, stageOptions, saldoWeb, WEB_KINDS, suggestPayment, paymentBase, addMonths } from './modelo.js';
+import { PRODUCTS, PRODUCT_KEYS, CYCLES, STAGES, METHODS, DEFAULT_GRACE, estado, needsCollection, isLive, resumen, cop, today, cleanCliente, cleanInstalacion, cleanPago, cleanPagoWeb, mensajeCobro, stageLabel, stageOptions, saldoWeb, WEB_KINDS, suggestPayment, paymentBase, addMonths } from './modelo.js';
 import { esc, $, $$, toast, modal, field, area, select, check, formData, badge, chip } from './ui.js';
 
 const S = { user: null, clientes: [], instalaciones: [], pagos: null, q: '', etapa: '', menu: false, msg: '' };
@@ -80,9 +80,17 @@ function vResumen() {
     <div class="card"><div class="head"><h2>Para cobrar</h2><span class="muted">Vencen en 7 días, están en gracia, bloqueadas, suspendidas o son sitios entregados con saldo</span></div>
       ${cobrar.length ? `<div class="table-wrap"><table class="rt"><thead><tr><th>Producto</th><th>Instalación</th><th>Cliente</th><th>Vence</th><th>Estado</th><th class="right">Precio</th></tr></thead><tbody>${cobrar.map(({ i, e }) => filaCobro(i, e)).join('')}</tbody></table></div>` : '<div class="empty">Nada por cobrar por ahora</div>'}</div></div>`;
 }
+/** Enlace de WhatsApp (o correo) con el recordatorio ya escrito; no envía nada solo. */
+function recordatorio(i, c, e) {
+  const msg = mensajeCobro(i, c, e); if (!msg) return '';
+  const tel = String(c?.owner_phone || c?.phone || '').replace(/\D/g, '');
+  const mail = c?.owner_email || c?.email || '';
+  const href = tel ? `https://wa.me/${tel.length === 10 ? '57' + tel : tel}?text=${encodeURIComponent(msg)}` : mail ? `mailto:${mail}?subject=${encodeURIComponent('Recordatorio de pago · ISKONEX')}&body=${encodeURIComponent(msg)}` : '';
+  return href ? `<br><a class="btn sm" href="${href}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Recordar</a>` : '';
+}
 function filaCobro(i, e) {
   const p = PRODUCTS[i.product], c = cli(i.cliente_id);
-  return `<tr class="click" data-act="edit-inst" data-id="${i.id}"><td data-l="Producto">${chip(p)}</td><td data-l="${esc(p.unit)}"><b>${esc(i.name)}</b></td><td data-l="Cliente">${esc(c?.name || '—')}<br><small>${esc(c?.owner_phone || '')}</small></td><td data-l="Vence">${i.product === 'web' ? 'Saldo a la entrega' : esc(i.valid_until || '—')}</td><td data-l="Estado">${badge(e)}</td><td data-l="Precio" class="right">${i.product === 'web' ? cop(e.saldo) : cop(i.price)}</td></tr>`;
+  return `<tr class="click" data-act="edit-inst" data-id="${i.id}"><td data-l="Producto">${chip(p)}</td><td data-l="${esc(p.unit)}"><b>${esc(i.name)}</b></td><td data-l="Cliente">${esc(c?.name || '—')}<br><small>${esc(c?.owner_phone || '')}</small></td><td data-l="Vence">${i.product === 'web' ? 'Saldo a la entrega' : esc(i.valid_until || '—')}</td><td data-l="Estado">${badge(e)}</td><td data-l="Precio" class="right">${i.product === 'web' ? cop(e.saldo) : cop(i.price)}${recordatorio(i, c, e)}</td></tr>`;
 }
 
 function vClientes() {
