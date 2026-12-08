@@ -310,3 +310,39 @@ export function resumenDiario(instalaciones, clientes, hoy = today(), max = 30) 
   if (resto) lines.push('', `y ${resto} más en Control.`);
   return lines.join('\n');
 }
+
+/* ---------- reportes por mes y exportación ---------- */
+export const isMonth = (m) => typeof m === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(m);
+/** [primer día, primer día del mes siguiente) de un mes AAAA-MM. */
+export const rangoMes = (m) => { if (!isMonth(m)) throw new Error('Mes inválido.'); const [y, mm] = m.split('-').map(Number); return [`${m}-01`, mm === 12 ? `${y + 1}-01-01` : `${y}-${String(mm + 1).padStart(2, '0')}-01`]; };
+/** Totales de los pagos de un mes: por producto, por medio de pago y por concepto (licencia o anticipo/abono/saldo). */
+export function resumenMes(pagos) {
+  const out = { total: 0, count: pagos.length, producto: Object.fromEntries(PRODUCT_KEYS.map((k) => [k, 0])), metodo: {}, concepto: {} };
+  for (const x of pagos) {
+    out.total += x.amount; if (x.product in out.producto) out.producto[x.product] += x.amount;
+    out.metodo[x.method] = (out.metodo[x.method] || 0) + x.amount;
+    const c = x.kind ? WEB_KINDS[x.kind] || x.kind : 'Licencia'; out.concepto[c] = (out.concepto[c] || 0) + x.amount;
+  }
+  return out;
+}
+/** CSV para Excel en español (separador «;», BOM UTF-8). Neutraliza fórmulas (=, +, -, @) que alguien haya escrito en un nombre o una nota. */
+export function aCsv(headers, rows) {
+  const cell = (v) => {
+    let t = String(v ?? '').replace(/\r?\n/g, ' ');
+    if (/^[=+\-@\t\r]/.test(t) && !/^-?\d+([.,]\d+)?$/.test(t)) t = `'${t}`;
+    return /[";]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  };
+  return '\uFEFF' + [headers, ...rows].map((r) => r.map(cell).join(';')).join('\r\n') + '\r\n';
+}
+export function filasPagos(pagos, instalaciones, clientes) {
+  const ins = new Map(instalaciones.map((i) => [i.id, i])), cli = new Map(clientes.map((c) => [c.id, c]));
+  return [['Fecha', 'Producto', 'Instalación', 'Cliente', 'Concepto', 'Valor', 'Medio', 'Referencia', 'Desde', 'Hasta', 'Registró'],
+    ...[...pagos].sort((a, b) => a.date.localeCompare(b.date)).map((x) => [x.date, PRODUCTS[x.product]?.name || x.product, ins.get(x.instalacion_id)?.name || '', cli.get(x.cliente_id)?.name || '',
+      x.kind ? WEB_KINDS[x.kind] || x.kind : 'Licencia', x.amount, METHODS[x.method] || x.method, x.reference || '', x.period_from || '', x.period_to || '', x.by || ''])];
+}
+export function filasCartera(instalaciones, clientes, hoy = today()) {
+  const cli = new Map(clientes.map((c) => [c.id, c]));
+  return [['Producto', 'Instalación', 'Cliente', 'Etapa', 'Plan', 'Ciclo', 'Precio o valor', 'Pagado (web)', 'Saldo (web)', 'Vence', 'Estado', 'Ingreso mensual'],
+    ...instalaciones.map((i) => { const e = estado(i, hoy); return [PRODUCTS[i.product]?.name || i.product, i.name, cli.get(i.cliente_id)?.name || '', stageLabel(i.product, i.stage || 'activo'), i.plan, CYCLES[i.billing_cycle] || '',
+      i.price || 0, i.product === 'web' ? i.paid_total || 0 : '', i.product === 'web' ? e.saldo : '', i.valid_until || '', e.label, Math.round(mrr(i, e))]; })];
+}

@@ -1,11 +1,11 @@
 // ISKONEX Control · una sola consola para todos los clientes e instalaciones (Hotelex, Scrum, Vértice).
 import { auth, EMULATOR, loginGoogle, loginEmulador, signOut, onAuthStateChanged } from './firebase.js';
 import { leerLicenciaHotel, aplicarLicenciaHotel } from './licencia.js';
-import { esAdmin, cargarTodo, guardarCliente, guardarInstalacion, pagosDe, pagosRecientes, registrarPago, registrarPagoWeb } from './data.js';
-import { PRODUCTS, PRODUCT_KEYS, CYCLES, STAGES, METHODS, DEFAULT_GRACE, estado, needsCollection, isLive, resumen, cop, today, cleanCliente, cleanInstalacion, cleanPago, cleanPagoWeb, mensajeCobro, sincronia, SINCRONIA, stageLabel, stageOptions, saldoWeb, WEB_KINDS, suggestPayment, paymentBase, addMonths } from './modelo.js';
+import { esAdmin, cargarTodo, guardarCliente, guardarInstalacion, pagosDe, pagosDelMes, registrarPago, registrarPagoWeb } from './data.js';
+import { PRODUCTS, PRODUCT_KEYS, CYCLES, STAGES, METHODS, DEFAULT_GRACE, estado, needsCollection, isLive, resumen, cop, today, cleanCliente, cleanInstalacion, cleanPago, cleanPagoWeb, mensajeCobro, resumenMes, aCsv, filasPagos, filasCartera, isMonth, sincronia, SINCRONIA, stageLabel, stageOptions, saldoWeb, WEB_KINDS, suggestPayment, paymentBase, addMonths } from './modelo.js';
 import { esc, $, $$, toast, modal, field, area, select, check, formData, badge, chip } from './ui.js';
 
-const S = { lic: {}, user: null, clientes: [], instalaciones: [], pagos: null, q: '', etapa: '', menu: false, msg: '' };
+const S = { mes: '', lic: {}, user: null, clientes: [], instalaciones: [], pagos: null, q: '', etapa: '', menu: false, msg: '' };
 const app = $('#app');
 const cli = (id) => S.clientes.find((c) => c.id === id);
 const route = () => { const h = location.hash.replace(/^#\/?/, '').split('/'); return h[0] === 'p' && PRODUCTS[h[1]] ? { page: 'p', p: h[1] } : { page: ['clientes', 'pagos', 'licencias'].includes(h[0]) ? h[0] : 'resumen' }; };
@@ -229,18 +229,26 @@ async function cargarHistorial(m, id) {
   catch (e) { if (box.isConnected) box.innerHTML = `<h3>Pagos</h3><div class="err">No se pudo cargar el historial: ${esc(e.message || e)}</div>`; }
 }
 async function cargarPagos() {
-  try { S.pagos = await pagosRecientes(100); } catch (e) { S.pagos = []; toast('No se pudieron cargar los pagos: ' + (e.message || e), true); }
+  const mes = S.mes || today().slice(0, 7);
+  try { S.pagos = await pagosDelMes(mes); S.mes = mes; } catch (e) { S.pagos = []; toast('No se pudieron cargar los pagos: ' + (e.message || e), true); }
   if (S.user && route().page === 'pagos') render();
+}
+function descargar(nombre, headers, rows) {
+  const url = URL.createObjectURL(new Blob([aCsv(headers, rows)], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a'); a.href = url; a.download = nombre; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 function vPagos() {
   if (!S.pagos) return '<div class="empty">Cargando pagos…</div>';
-  const mes = today().slice(0, 7);
-  const delMes = S.pagos.filter((x) => x.date.startsWith(mes));
-  const porProducto = PRODUCT_KEYS.map((k) => ({ p: PRODUCTS[k], total: delMes.filter((x) => x.product === k).reduce((a, x) => a + x.amount, 0) }));
-  return `<div class="stack"><div class="grid g4">
-    <div class="card stat"><span class="v">${cop(delMes.reduce((a, x) => a + x.amount, 0))}</span><span class="l">Cobrado este mes</span></div>
-    ${porProducto.map(({ p, total }) => `<div class="card stat" style="--pc:${p.color};border-top:4px solid ${p.color}"><span class="v">${cop(total)}</span><span class="l">${p.name}</span></div>`).join('')}</div>
-    <div class="card"><div class="head"><h2>Últimos pagos</h2><span class="muted">Se muestran los 100 más recientes. Un pago no se edita ni se borra.</span></div>${tablaPagos(S.pagos, true)}</div></div>`;
+  const mes = S.mes || today().slice(0, 7), R = resumenMes(S.pagos);
+  return `<div class="stack">
+    <div class="row wrap"><label class="f" style="max-width:200px">Mes<input type="month" data-mes value="${esc(mes)}" max="${esc(today().slice(0, 7))}"></label><span class="spacer"></span>
+      <button class="btn" data-act="exp-pagos">Exportar pagos del mes (CSV)</button><button class="btn" data-act="exp-cartera">Exportar cartera (CSV)</button></div>
+    <div class="grid g4">
+    <div class="card stat"><span class="v">${cop(R.total)}</span><span class="l">Cobrado en el mes · ${R.count} pago(s)</span></div>
+    ${PRODUCT_KEYS.map((k) => { const p = PRODUCTS[k]; return `<div class="card stat" style="--pc:${p.color};border-top:4px solid ${p.color}"><span class="v">${cop(R.producto[k])}</span><span class="l">${p.name}</span></div>`; }).join('')}</div>
+    <div class="card"><div class="head"><h2>Por medio y concepto</h2></div><p class="muted" style="margin:0 0 6px">${Object.entries(R.metodo).map(([m, v]) => `${esc(METHODS[m] || m)}: <b>${cop(v)}</b>`).join(' · ') || 'Sin pagos'}</p>
+      <p class="muted" style="margin:0">${Object.entries(R.concepto).map(([c, v]) => `${esc(c)}: <b>${cop(v)}</b>`).join(' · ')}</p></div>
+    <div class="card"><div class="head"><h2>Pagos de ${esc(mes)}</h2><span class="muted">Un pago no se edita ni se borra.</span></div>${tablaPagos(S.pagos, true)}</div></div>`;
 }
 
 function formPagoWeb(i) {
@@ -257,7 +265,7 @@ function formPagoWeb(i) {
     const pago = cleanPagoWeb(formData(m.el), i);
     const r = await registrarPagoWeb(i, pago, S.user.email);
     S.instalaciones = S.instalaciones.map((x) => (x.id === r.inst.id ? r.inst : x));
-    if (S.pagos) S.pagos = [r.pago, ...S.pagos];
+    S.pagos = null;
     toast('Pago registrado'); m.close(); render();
   });
 }
@@ -285,7 +293,7 @@ function formPago(i) {
     const pago = cleanPago(formData(m.el), i, hoy);
     const r = await registrarPago(i, pago, S.user.email);
     S.instalaciones = S.instalaciones.map((x) => (x.id === r.inst.id ? r.inst : x));
-    if (S.pagos) S.pagos = [r.pago, ...S.pagos];
+    S.pagos = null;
     toast('Pago registrado'); m.close(); render();
   });
 }
@@ -305,6 +313,7 @@ app.addEventListener('input', (e) => {
   else if (r.page === 'p') { const p = PRODUCTS[r.p], q = S.q.trim().toLowerCase(); $('#tabla-inst').innerHTML = tablaInst(S.instalaciones.filter((i) => i.product === r.p && filtraEtapa(i) && (!q || [i.name, i.domain, i.project, cli(i.cliente_id)?.name].join(' ').toLowerCase().includes(q))), p); }
 });
 app.addEventListener('change', (e) => {
+  if (e.target.matches('[data-mes]')) { if (isMonth(e.target.value)) { S.mes = e.target.value; S.pagos = null; render(); } return; }
   if (!e.target.matches('[data-etapa]')) return;
   S.etapa = e.target.value; const r = route(), p = PRODUCTS[r.p], q = S.q.trim().toLowerCase();
   $('#tabla-inst').innerHTML = tablaInst(S.instalaciones.filter((i) => i.product === r.p && filtraEtapa(i) && (!q || [i.name, i.domain, i.project, cli(i.cliente_id)?.name].join(' ').toLowerCase().includes(q))), p);
@@ -329,6 +338,8 @@ app.addEventListener('click', async (e) => {
   else if (a === 'menu') { S.menu = !S.menu; $('.side').classList.toggle('open', S.menu); }
   else if (a === 'theme') setTheme((document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark' ? 'light' : 'dark');
   else if (a === 'lic-ver' || a === 'lic-aplicar') await licenciaHotel(a === 'lic-aplicar', S.instalaciones.find((i) => i.id === t.dataset.id), t);
+  else if (a === 'exp-pagos') { const [h, ...r] = filasPagos(S.pagos || [], S.instalaciones, S.clientes); descargar(`control-pagos-${S.mes}.csv`, h, r); }
+  else if (a === 'exp-cartera') { const [h, ...r] = filasCartera(S.instalaciones, S.clientes); descargar(`control-cartera-${today()}.csv`, h, r); }
   else if (a === 'new-cli') formCliente();
   else if (a === 'ficha') fichaCliente(t.dataset.id);
   else if (a === 'new-inst') formInst({ product: t.dataset.p });

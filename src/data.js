@@ -1,6 +1,6 @@
 // Acceso a los datos: clientes e instalaciones. Nada se borra (se desactiva).
 import { db, doc, getDoc, getDocs, setDoc, collection, writeBatch, query, where, orderBy, limit } from './firebase.js';
-import { nowTs } from './modelo.js';
+import { nowTs, rangoMes } from './modelo.js';
 
 const newId = () => doc(collection(db, 'clientes')).id; // id automático de Firestore (sirve para cualquier colección)
 
@@ -33,6 +33,12 @@ const porFecha = (a, b) => (b.created_at || '').localeCompare(a.created_at || ''
 export async function pagosDe(instId) {
   const s = await getDocs(query(collection(db, 'pagos'), where('instalacion_id', '==', instId)));
   return s.docs.map((d) => ({ id: d.id, ...d.data() })).sort(porFecha);
+}
+/** Todos los pagos de un mes AAAA-MM (rango sobre un solo campo: no necesita índice). */
+export async function pagosDelMes(mes) {
+  const [a, b] = rangoMes(mes);
+  const s = await getDocs(query(collection(db, 'pagos'), where('date', '>=', a), where('date', '<', b)));
+  return s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((x, y) => y.date.localeCompare(x.date) || porFecha(x, y));
 }
 /** Los últimos pagos de todos los productos. */
 export async function pagosRecientes(n = 100) {

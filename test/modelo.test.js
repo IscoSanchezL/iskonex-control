@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PRODUCTS, PRODUCT_KEYS, STAGES, cleanCliente, cleanInstalacion, cleanPago, addMonths, paymentBase, suggestPayment, estado, mrr, resumen, needsCollection, addDays, daysBetween, isIso, cleanPagoWeb, mensajeCobro, cleanFirebaseConfig, licenciaDe, sincronia, saldoWeb, stageLabel, WEB_KINDS } from '../src/modelo.js';
+import { PRODUCTS, PRODUCT_KEYS, STAGES, cleanCliente, cleanInstalacion, cleanPago, addMonths, paymentBase, suggestPayment, estado, mrr, resumen, needsCollection, addDays, daysBetween, isIso, cleanPagoWeb, mensajeCobro, cleanFirebaseConfig, licenciaDe, sincronia, isMonth, rangoMes, resumenMes, aCsv, filasPagos, filasCartera, saldoWeb, stageLabel, WEB_KINDS } from '../src/modelo.js';
 
 const inst = (o = {}) => ({ cliente_id: 'c1', product: 'hotelex', name: 'Hotel Mar', plan: 'pro', billing_cycle: 'monthly', price: 239000, valid_until: '2027-01-20', grace_days: 7, suspended: false, active: true, ...o });
 
@@ -187,4 +187,25 @@ test('licencia del hotel: lo que se escribe y cómo se compara', () => {
   const off = licenciaDe({ ...i, active: false }, 'a@b.co');
   assert.equal(off.suspended, true); assert.match(off.suspended_reason, /inactiva/);
   assert.equal(licenciaDe({ ...i, suspended: true, suspended_reason: 'Falta de pago' }, 'a@b.co').suspended_reason, 'Falta de pago');
+});
+
+test('reportes: rango del mes y totales por producto, medio y concepto', () => {
+  assert.deepEqual(rangoMes('2026-12'), ['2026-12-01', '2027-01-01']); assert.deepEqual(rangoMes('2027-02'), ['2027-02-01', '2027-03-01']);
+  assert.ok(isMonth('2026-01')); assert.ok(!isMonth('2026-13')); assert.throws(() => rangoMes('x'), /Mes/);
+  const r = resumenMes([{ product: 'hotelex', amount: 100, method: 'transfer' }, { product: 'web', amount: 50, method: 'cash', kind: 'anticipo' }, { product: 'web', amount: 25, method: 'cash', kind: 'saldo' }]);
+  assert.equal(r.total, 175); assert.equal(r.producto.web, 75); assert.equal(r.metodo.cash, 75); assert.deepEqual([r.concepto.Licencia, r.concepto.Anticipo], [100, 50]);
+});
+test('CSV: separador «;», BOM, comillas y fórmulas neutralizadas', () => {
+  const t = aCsv(['A', 'B'], [['=1+1', 'dice "hola"; adiós'], ['-5', '+57 300'], ['Ana\nPérez', 12]]);
+  assert.ok(t.startsWith('\uFEFFA;B\r\n'));
+  assert.ok(t.includes("'=1+1;\"dice \"\"hola\"\"; adiós\""));
+  assert.ok(t.includes("-5;'+57 300"), 'un número negativo se deja; un teléfono con + se neutraliza');
+  assert.ok(t.includes('Ana Pérez;12'));
+});
+test('exportar: pagos y cartera con nombres, no ids', () => {
+  const I = { id: 'i1', ...inst({ name: 'Hotel Mar' }) }, C = [{ id: 'c1', name: 'Hoteles del Mar SAS' }];
+  const f = filasPagos([{ instalacion_id: 'i1', cliente_id: 'c1', product: 'hotelex', date: '2026-12-02', amount: 239000, method: 'transfer', reference: 'TRF-1', period_from: '2026-12-20', period_to: '2027-01-20', by: 'a@b.co' }], [I], C);
+  assert.deepEqual(f[1].slice(0, 7), ['2026-12-02', 'Hotelex', 'Hotel Mar', 'Hoteles del Mar SAS', 'Licencia', 239000, 'Transferencia']);
+  const c = filasCartera([I], C, '2027-01-12');
+  assert.equal(c.length, 2); assert.equal(c[1][1], 'Hotel Mar'); assert.equal(c[1][10], 'Vigente');
 });
