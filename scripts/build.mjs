@@ -11,17 +11,22 @@ const out = path.join(root, EMU ? 'dist-emulator' : 'dist');
 
 /* Configuración web de Firebase del proyecto iskonex-control (es pública, no es un secreto: la protección son las reglas).
  * Se pasa como variable de compilación FIREBASE_CONFIG (JSON de la app web). Sin ella la compilación FALLA a propósito. */
+// Configuración web PÚBLICA del proyecto iskonex-control (la protección son las reglas de Firestore y la lista de administradores).
+// La variable FIREBASE_CONFIG es opcional: si viene bien formada la reemplaza; si viene dañada se ignora con un aviso.
+const PUBLICA = { apiKey: 'AIzaSyBywjMLGPpiRarRvOdG-AkLcDDjb41iYL0', authDomain: 'iskonex-control.firebaseapp.com', projectId: 'iskonex-control', storageBucket: 'iskonex-control.firebasestorage.app', messagingSenderId: '429614339895', appId: '1:429614339895:web:0864c687357e53ad522cb2' };
+const validar = (c) => {
+  for (const k of ['apiKey', 'authDomain', 'projectId', 'appId']) if (!c[k]) throw new Error(`falta «${k}»`);
+  if (!/^[A-Za-z0-9_-]{10,}$/.test(String(c.apiKey))) throw new Error('la apiKey no es válida (¿se copió enmascarada con puntos?)');
+  if (c.projectId !== 'iskonex-control') throw new Error(`apunta al proyecto «${c.projectId}»; Control solo usa «iskonex-control»`);
+  return c;
+};
 let config;
 if (EMU) config = { apiKey: 'fake-api-key', authDomain: 'demo-control.firebaseapp.com', projectId: 'demo-control', appId: '1:0:web:0' };
 else {
-  if (!process.env.FIREBASE_CONFIG) throw new Error('Falta FIREBASE_CONFIG: pegue el JSON de la app web de Firebase (proyecto iskonex-control) en las variables de compilación del Worker.');
-  try { config = JSON.parse(process.env.FIREBASE_CONFIG); } catch { throw new Error('FIREBASE_CONFIG no es un JSON válido (copie el objeto de la app web de Firebase).'); }
-  for (const k of ['apiKey', 'authDomain', 'projectId', 'appId']) if (!config[k]) throw new Error(`FIREBASE_CONFIG: falta «${k}».`);
-  if (!/^[A-Za-z0-9_-]{10,}$/.test(String(config.apiKey))) {
-    const k = String(config.apiKey); const raros = [...new Set([...k].filter((c) => !/[A-Za-z0-9_-]/.test(c)).map((c) => `U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`))];
-    throw new Error(`FIREBASE_CONFIG: la apiKey no es válida (largo ${k.length}; una clave de Firebase mide 39; caracteres no permitidos: ${raros.join(', ') || 'ninguno'}). ¿Se copió enmascarada con puntos o con espacios?`);
+  config = validar(PUBLICA);
+  if (process.env.FIREBASE_CONFIG) {
+    try { config = validar(JSON.parse(process.env.FIREBASE_CONFIG)); } catch (e) { console.warn(`AVISO: se ignora la variable FIREBASE_CONFIG (${e.message}); se usa la configuración pública del repositorio.`); }
   }
-  if (config.projectId !== 'iskonex-control') throw new Error(`FIREBASE_CONFIG apunta al proyecto «${config.projectId}»: Control solo usa «iskonex-control».`);
 }
 
 fs.rmSync(out, { recursive: true, force: true });
