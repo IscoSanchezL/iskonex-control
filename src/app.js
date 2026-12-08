@@ -1,14 +1,18 @@
 // ISKONEX Control · una sola consola para todos los clientes e instalaciones (Hotelex, Scrum, Vértice).
 import { auth, EMULATOR, loginGoogle, loginEmulador, signOut, onAuthStateChanged } from './firebase.js';
 import { leerLicenciaHotel, aplicarLicenciaHotel } from './licencia.js';
-import { esAdmin, cargarTodo, guardarCliente, guardarInstalacion, pagosDe, pagosDelMes, registrarPago, registrarPagoWeb } from './data.js';
-import { PRODUCTS, PRODUCT_KEYS, CYCLES, STAGES, METHODS, DEFAULT_GRACE, estado, needsCollection, isLive, resumen, cop, today, cleanCliente, cleanInstalacion, cleanPago, cleanPagoWeb, mensajeCobro, resumenMes, aCsv, filasPagos, filasCartera, isMonth, sincronia, SINCRONIA, stageLabel, stageOptions, saldoWeb, WEB_KINDS, suggestPayment, paymentBase, addMonths } from './modelo.js';
+import PLANTILLA from '../docs/plantilla-contrato-hotelex.md';
+import { mostrarHoja } from './hoja.js';
+import { fichaDe } from './ficha.js';
+import { datosFaltantes, variablesContrato, rellenarPlantilla, mdAHtml, comprobanteHtml } from './contrato.js';
+import { esAdmin, cargarTodo, guardarCliente, guardarInstalacion, pagosDe, pagosDelMes, guardarEmisor, generarContrato, contratosDe, registrarPago, registrarPagoWeb } from './data.js';
+import { PRODUCTS, PRODUCT_KEYS, CYCLES, STAGES, METHODS, DEFAULT_GRACE, estado, needsCollection, isLive, resumen, cop, today, cleanCliente, cleanInstalacion, cleanPago, cleanPagoWeb, cleanEmisor, HOTELEX_PLANS, MODULES, MODULE_KEYS, DELIVERY, planDefaults, mensajeCobro, resumenMes, aCsv, filasPagos, filasCartera, isMonth, sincronia, SINCRONIA, stageLabel, stageOptions, saldoWeb, WEB_KINDS, suggestPayment, paymentBase, addMonths } from './modelo.js';
 import { esc, $, $$, toast, modal, field, area, select, check, formData, badge, chip } from './ui.js';
 
-const S = { mes: '', lic: {}, user: null, clientes: [], instalaciones: [], pagos: null, q: '', etapa: '', menu: false, msg: '' };
+const S = { emisor: null, pagoMap: {}, mes: '', lic: {}, user: null, clientes: [], instalaciones: [], pagos: null, q: '', etapa: '', menu: false, msg: '' };
 const app = $('#app');
 const cli = (id) => S.clientes.find((c) => c.id === id);
-const route = () => { const h = location.hash.replace(/^#\/?/, '').split('/'); return h[0] === 'p' && PRODUCTS[h[1]] ? { page: 'p', p: h[1] } : { page: ['clientes', 'pagos', 'licencias'].includes(h[0]) ? h[0] : 'resumen' }; };
+const route = () => { const h = location.hash.replace(/^#\/?/, '').split('/'); return h[0] === 'p' && PRODUCTS[h[1]] ? { page: 'p', p: h[1] } : { page: ['clientes', 'pagos', 'licencias', 'empresa'].includes(h[0]) ? h[0] : 'resumen' }; };
 
 /* ---------- tema ---------- */
 const theme = () => { try { return localStorage.getItem('control-theme'); } catch { return null; } };
@@ -42,7 +46,7 @@ const count = (k) => S.instalaciones.filter((i) => i.product === k && isLive(est
 function nav(r) {
   const a = (href, on, inner, pc = '') => `<a href="${href}" class="${on ? 'on' : ''}" ${pc ? `style="--pc:${pc}"` : ''}>${inner}</a>`;
   return `<nav class="nav" aria-label="Principal">
-    ${a('#/resumen', r.page === 'resumen', 'Resumen')}${a('#/clientes', r.page === 'clientes', `Clientes <span class="n">${S.clientes.filter((c) => c.active).length}</span>`)}${a('#/pagos', r.page === 'pagos', 'Pagos')}${a('#/licencias', r.page === 'licencias', 'Licencias')}
+    ${a('#/resumen', r.page === 'resumen', 'Resumen')}${a('#/clientes', r.page === 'clientes', `Clientes <span class="n">${S.clientes.filter((c) => c.active).length}</span>`)}${a('#/pagos', r.page === 'pagos', 'Pagos')}${a('#/licencias', r.page === 'licencias', 'Licencias')}${a('#/empresa', r.page === 'empresa', 'Mi empresa')}
     <div class="sec">Productos</div>
     ${PRODUCT_KEYS.map((k) => { const p = PRODUCTS[k]; return a(`#/p/${k}`, r.page === 'p' && r.p === k, `<span class="dot"></span>${p.name}<span class="n">${count(k)}</span>`, p.color); }).join('')}</nav>`;
 }
@@ -51,7 +55,7 @@ function render() {
   if (!S.user) return;
   const r = route();
   const pc = r.page === 'p' ? PRODUCTS[r.p].color : 'var(--primary)';
-  const body = r.page === 'resumen' ? vResumen() : r.page === 'clientes' ? vClientes() : r.page === 'pagos' ? vPagos() : r.page === 'licencias' ? vLicencias() : vProducto(r.p);
+  const body = r.page === 'resumen' ? vResumen() : r.page === 'clientes' ? vClientes() : r.page === 'pagos' ? vPagos() : r.page === 'licencias' ? vLicencias() : r.page === 'empresa' ? vEmpresa() : vProducto(r.p);
   if (r.page === 'pagos' && !S.pagos) cargarPagos();
   app.innerHTML = `<div class="shell" style="--pc:${pc}">
     <aside class="side${S.menu ? ' open' : ''}"><div class="brand"><img class="logo light" src="/img/logo.png" alt="ISKONEX"><img class="logo dark" src="/img/logo-blanco.png" alt="ISKONEX"><small>CONTROL</small></div>
@@ -60,7 +64,7 @@ function render() {
     <main class="content">${body}</main></div></div>`;
   const s = $('[data-q]'); if (s) { s.value = S.q; }
 }
-const titulo = (r) => (r.page === 'resumen' ? 'Resumen' : r.page === 'clientes' ? 'Clientes' : r.page === 'pagos' ? 'Pagos' : r.page === 'licencias' ? 'Licencias' : `${PRODUCTS[r.p].name}`);
+const titulo = (r) => (r.page === 'resumen' ? 'Resumen' : r.page === 'clientes' ? 'Clientes' : r.page === 'pagos' ? 'Pagos' : r.page === 'licencias' ? 'Licencias' : r.page === 'empresa' ? 'Mi empresa' : `${PRODUCTS[r.p].name}`);
 
 function vResumen() {
   const R = resumen(S.instalaciones);
@@ -106,6 +110,14 @@ function vLicencias() {
   return `<div class="card"><div class="head"><h2>Licencia de cada hotel</h2><span class="muted">Control escribe el vencimiento en el hotel; el panel del hotel se bloquea solo al terminar la gracia. «Verificar» y «Aplicar» piden entrar con su Google en el proyecto de ese hotel.</span></div>
     ${hoteles.length ? `<div class="table-wrap"><table class="rt"><thead><tr><th>Hotel</th><th>Cliente</th><th>Vence</th><th>Cobro</th><th>En el hotel</th><th></th></tr></thead><tbody>${hoteles.map(fila).join('')}</tbody></table></div>` : '<div class="empty">Aún no hay hoteles activos.</div>'}</div>`;
 }
+/** Datos de quien emite los contratos (se guardan en Firestore, config/emisor; no están en el código). */
+function vEmpresa() {
+  const v = S.emisor || {};
+  return `<div class="card"><div class="head"><h2>Mi empresa</h2><span class="muted">Datos del licenciante que salen en cada contrato. Sin la ciudad no se genera ningún contrato.</span></div>
+    <form class="form" id="f-empresa" novalidate>${field('Nombre completo *', 'name', v.name)}${field('Cédula *', 'doc', v.doc)}
+    ${field('Ciudad *', 'city', v.city)}${field('Dirección', 'address', v.address)}${field('Correo', 'email', v.email, { type: 'email' })}${field('Teléfono', 'phone', v.phone, { type: 'tel' })}
+    <div class="err full" hidden></div><div class="full"><button type="button" class="btn primary" data-act="save-empresa">Guardar</button></div></form></div>`;
+}
 function vClientes() {
   const q = S.q.trim().toLowerCase();
   const list = S.clientes.filter((c) => !q || [c.name, c.owner_name, c.owner_email, c.email, c.tax_id, ...instOf(c.id).map((i) => i.name)].join(' ').toLowerCase().includes(q));
@@ -149,12 +161,16 @@ function fichaCliente(id) {
   const ins = instOf(id);
   const kv = (k, v) => `<dt>${k}</dt><dd>${v ? esc(v) : '<span class="muted">—</span>'}</dd>`;
   const m = modal({ title: c.name, wide: true, body: `
-    <dl class="kv">${kv('NIT / documento', c.tax_id)}${kv('Propietario', c.owner_name)}${kv('Correo propietario', c.owner_email)}${kv('Teléfono propietario', c.owner_phone)}${kv('Correo de contacto', c.email)}${kv('Teléfono de contacto', c.phone)}${kv('Ciudad', c.city)}${kv('Notas', c.notes)}</dl>
+    <dl class="kv">${kv('NIT / documento', c.tax_id)}${kv('Propietario', c.owner_name)}${kv('Correo propietario', c.owner_email)}${kv('Teléfono propietario', c.owner_phone)}${kv('Correo de contacto', c.email)}${kv('Teléfono de contacto', c.phone)}${kv('Ciudad', c.city)}${kv('Dirección', c.address)}${kv('Representante', c.owner_name)}${kv('Cédula del representante', c.owner_doc)}${kv('Calidad', c.owner_role)}${kv('Notas', c.notes)}</dl>
+    <div class="card"><div class="head"><h3>Contratos generados</h3></div><div id="ctr-list"><p class="muted">Cargando…</p></div></div>
     ${PRODUCT_KEYS.map((k) => { const p = PRODUCTS[k], l = ins.filter((i) => i.product === k);
       return `<div class="card pcard" style="--pc:${p.color}"><div class="head"><h3>${p.name}</h3><span class="spacer"></span><button class="btn sm" data-new="${k}">+ ${esc(p.unit)}</button></div>
         ${l.length ? l.map((i) => `<div class="row wrap" style="padding:4px 0"><a href="#" data-edit="${i.id}"><b>${esc(i.name)}</b></a><span class="muted">${esc(i.plan)}</span><span class="spacer"></span>${badge(estado(i))}</div>`).join('') : `<span class="muted">Sin ${esc(p.units.toLowerCase())}.</span>`}</div>`; }).join('')}`,
     footer: '<button class="btn" data-edit-cli>Editar cliente</button>' });
+  cargarContratos(m, id);
   m.el.addEventListener('click', (e) => {
+    const vc = e.target.closest('[data-ctr]');
+    if (vc) { const k = m.contratos?.find((x) => x.id === vc.dataset.ctr); if (k) mostrarHoja({ title: k.number, html: mdAHtml(k.text) }); return; }
     const n = e.target.closest('[data-new]'), ed = e.target.closest('[data-edit]');
     if (n) { m.close(); formInst({ product: n.dataset.new, cliente_id: id }); }
     else if (ed) { e.preventDefault(); m.close(); formInst(S.instalaciones.find((i) => i.id === ed.dataset.edit)); }
@@ -162,11 +178,19 @@ function fichaCliente(id) {
   });
 }
 
+async function cargarContratos(m, id) {
+  const box = $('#ctr-list', m.el); if (!box) return;
+  try {
+    m.contratos = await contratosDe(id);
+    if (box.isConnected) box.innerHTML = m.contratos.length ? `<div class="table-wrap"><table class="rt"><thead><tr><th>Contrato</th><th>Hotel</th><th>Fecha</th><th></th></tr></thead><tbody>${m.contratos.map((k) => `<tr><td data-l="Contrato"><b>${esc(k.number)}</b></td><td data-l="Hotel">${esc(k.hotel_name)}</td><td data-l="Fecha">${esc(k.date)}</td><td class="right"><button class="btn sm" data-ctr="${k.id}">Ver o imprimir</button></td></tr>`).join('')}</tbody></table></div>` : '<span class="muted">Aún no hay contratos.</span>';
+  } catch (e) { if (box.isConnected) box.innerHTML = `<div class="err">No se pudieron cargar los contratos: ${esc(e.message || e)}</div>`; }
+}
 function formCliente(c = null) {
   const v = c || { active: true };
   const m = modal({ title: c ? 'Editar cliente' : 'Nuevo cliente', body: `<form class="form" novalidate>
     ${field('Nombre del cliente (quien paga) *', 'name', v.name, { full: true })}${field('NIT o documento', 'tax_id', v.tax_id)}${field('Ciudad', 'city', v.city)}
-    ${field('Nombre del propietario', 'owner_name', v.owner_name)}${field('Correo del propietario', 'owner_email', v.owner_email, { type: 'email' })}${field('Teléfono del propietario', 'owner_phone', v.owner_phone, { type: 'tel' })}<span></span>
+    ${field('Dirección', 'address', v.address, { full: true })}
+    ${field('Nombre del propietario o representante', 'owner_name', v.owner_name)}${field('Cédula del representante', 'owner_doc', v.owner_doc)}${field('Calidad (representante legal, propietario…)', 'owner_role', v.owner_role, { attrs: 'list="calidades"' })}<datalist id="calidades"><option value="representante legal"><option value="propietario"></datalist>${field('Correo del propietario', 'owner_email', v.owner_email, { type: 'email' })}${field('Teléfono del propietario', 'owner_phone', v.owner_phone, { type: 'tel' })}<span></span>
     ${field('Correo de contacto', 'email', v.email, { type: 'email' })}${field('Teléfono de contacto', 'phone', v.phone, { type: 'tel' })}
     ${area('Notas', 'notes', v.notes)}${c ? check('Cliente activo', 'active', v.active) : ''}<div class="err full" hidden></div></form>`,
     footer: '<button class="btn" data-x2>Cancelar</button><button class="btn primary" data-save>Guardar</button>' });
@@ -179,8 +203,19 @@ function formCliente(c = null) {
   });
 }
 
+/** Topes y módulos de la licencia de Hotelex (se rellenan al elegir el plan; todo editable). */
+const bloqueLicencia = (v) => `<h3 class="full" style="margin:6px 0 0">Licencia de Hotelex</h3>
+    ${field('Habitaciones (tope)', 'max_rooms', v.max_rooms, { type: 'number', attrs: 'min="1" max="1000" inputmode="numeric"' })}${field('Usuarios del personal (tope)', 'max_users', v.max_users, { type: 'number', attrs: 'min="1" max="500" inputmode="numeric"' })}
+    ${field('Inicio de la licencia', 'starts', v.starts, { type: 'date' })}<span class="muted" style="align-self:end;font-size:.82rem">Enterprise: $300.000 hasta 30 habitaciones + $5.000 por cada una sobre 30. Más de 60 se negocia: el valor es solo de referencia.</span>
+    <div class="full modgrid">${MODULE_KEYS.map((k) => check(MODULES[k], `mod_${k}`, v.modules?.[k] === true)).join('')}</div>`;
+/** Lista de entrega: cada punto, con casilla y la fecha en que se cumplió. */
+const bloqueEntrega = (v) => `<h3 class="full" style="margin:6px 0 0">Lista de entrega</h3>
+    <div class="full entrega">${DELIVERY.map(([k, t]) => `<label class="chk"><input type="checkbox" name="dl_${k}"${v.delivery?.[k] ? ' checked' : ''}> ${esc(t)}</label><input type="date" name="dd_${k}" value="${esc(v.delivery?.[k] || '')}" aria-label="Fecha: ${esc(t)}">`).join('')}</div>`;
+
 function formInst(i = null) {
   const nuevo = !i?.id; const p = PRODUCTS[i.product], web = p.key === 'web'; const v = { billing_cycle: 'monthly', grace_days: DEFAULT_GRACE, active: true, suspended: false, price: '', plan: p.plans[0][0], ...i, stage: i.stage || (nuevo ? 'prospecto' : 'activo') };
+  const hx = p.key === 'hotelex', dflt = hx ? planDefaults(v.plan, v.max_rooms) : null;
+  if (hx && dflt) { if (v.price === '' || v.price === undefined) v.price = dflt.price; v.max_rooms ??= dflt.max_rooms; v.max_users ??= dflt.max_users; v.modules ??= dflt.modules; }
   const activos = S.clientes.filter((c) => c.active || c.id === v.cliente_id);
   if (!activos.length) { toast('Primero cree un cliente.', true); return; }
   const m = modal({ title: nuevo ? `Nuevo ${p.unit.toLowerCase()} · ${p.name}` : `${p.unit}: ${v.name}`, wide: true, color: p.color, body: `<form class="form" novalidate>
@@ -190,22 +225,45 @@ function formInst(i = null) {
     ${select('Etapa', 'stage', stageOptions(p.key), v.stage)}<span class="muted" style="align-self:end;font-size:.82rem">${web ? 'Cotización → En desarrollo (con el anticipo) → Entregado (con el saldo).' : 'Solo «Activo» cuenta como ingreso y cobranza. Un pago lo pasa a Activo.'}</span>
     ${web ? `${field('Valor del proyecto (COP)', 'price', v.price, { type: 'number', attrs: 'min="0" step="1" inputmode="numeric"' })}<div class="muted" style="align-self:end">Pagado: <b>${cop(v.paid_total || 0)}</b> · Saldo: <b>${cop(saldoWeb(v))}</b></div>
     ${field('Dirección del sitio', 'domain', v.domain, { attrs: `placeholder="${esc(p.domainHint)}"` })}${field('Hosting o repositorio', 'project', v.project, { attrs: `placeholder="${esc(p.projectHint)}"` })}`
-    : `${field('Plan', 'plan', v.plan, { list: 'planes' })}${select('Ciclo de cobro', 'billing_cycle', Object.entries(CYCLES), v.billing_cycle)}
+    : `${hx ? select('Plan', 'plan', [...Object.entries(HOTELEX_PLANS).map(([k, d]) => [k, d.name]), ...(v.plan in HOTELEX_PLANS ? [] : [[v.plan, v.plan]])], v.plan) : field('Plan', 'plan', v.plan, { list: 'planes' })}${select('Ciclo de cobro', 'billing_cycle', Object.entries(CYCLES), v.billing_cycle)}
     ${field('Precio (COP)', 'price', v.price, { type: 'number', attrs: 'min="0" step="1" inputmode="numeric"' })}${field('Vence el', 'valid_until', v.valid_until, { type: 'date' })}
     ${field('Días de gracia', 'grace_days', v.grace_days, { type: 'number', attrs: 'min="0" max="60"' })}${field('Dirección web', 'domain', v.domain, { attrs: `placeholder="${esc(p.domainHint)}"` })}
     ${field('Proyecto de Firebase', 'project', v.project, { attrs: `placeholder="${esc(p.projectHint)}"` })}<span></span>
-    ${p.key === 'hotelex' ? area('Configuración web de Firebase del hotel (pública; la de la app web, no una clave privada)', 'firebase_config', v.firebase_config ? JSON.stringify(v.firebase_config, null, 2) : '') : ''}`}
+    ${p.key === 'hotelex' ? area('Configuración web de Firebase del hotel (pública; la de la app web, no una clave privada)', 'firebase_config', v.firebase_config ? JSON.stringify(v.firebase_config, null, 2) : '') + bloqueLicencia(v) : ''}`}
     ${field(`Correo ${p.de}`, 'email', v.email, { type: 'email' })}${field(`Teléfono ${p.de}`, 'phone', v.phone, { type: 'tel' })}
     ${web ? '' : `${check('Suspendida (bloqueo manual)', 'suspended', v.suspended)}${field('Motivo de la suspensión', 'suspended_reason', v.suspended_reason, { full: true })}`}
+    ${hx && !nuevo ? bloqueEntrega(v) : ''}
     ${area('Notas', 'notes', v.notes)}${nuevo ? '' : check(web ? 'Sitio activo' : 'Instalación activa', 'active', v.active)}<div class="err full" hidden></div></form>${nuevo ? '' : '<div id="hist"><h3>Pagos</h3><p class="muted">Cargando…</p></div>'}`,
-    footer: `<button class="btn" data-x2>Cancelar</button>${nuevo ? '' : `<button class="btn" data-pay>${web ? 'Registrar anticipo o pago' : 'Registrar pago'}</button>`}<button class="btn primary" data-save style="--pc:${p.color}">Guardar</button>` });
+    footer: `<button class="btn" data-x2>Cancelar</button>${nuevo || !hx ? '' : '<button class="btn" data-ficha>Ficha de licencia</button><button class="btn" data-contrato>Generar contrato</button>'}${nuevo ? '' : `<button class="btn" data-pay>${web ? 'Registrar anticipo o pago' : 'Registrar pago'}</button>`}<button class="btn primary" data-save style="--pc:${p.color}">Guardar</button>` });
   if (!nuevo) {
     cargarHistorial(m, i.id);
     $('[data-pay]', m.el).onclick = () => { m.close(); formPago(S.instalaciones.find((x) => x.id === i.id)); };
   }
   $('[data-x2]', m.el).onclick = m.close;
+  if (!nuevo && hx) {
+    const actual = () => S.instalaciones.find((x) => x.id === i.id);
+    $('[data-ficha]', m.el).onclick = () => abrirFicha(actual());
+    $('[data-contrato]', m.el).onclick = () => { m.close(); abrirContrato(actual()); };
+  }
+  if (hx) {
+    const f = (n) => m.el.querySelector(`[name="${n}"]`);
+    m.el.addEventListener('change', (e) => {
+      if (e.target.name === 'plan') { // al elegir el plan se rellenan topes, módulos y precio (se pueden editar)
+        const d = planDefaults(e.target.value, f('max_rooms').value); if (!d) return;
+        f('max_rooms').value = d.max_rooms; f('max_users').value = d.max_users; f('price').value = d.price;
+        for (const k of MODULE_KEYS) f(`mod_${k}`).checked = d.modules[k];
+      }
+      if (e.target.name?.startsWith('dl_') && e.target.checked && !f(`dd_${e.target.name.slice(3)}`).value) f(`dd_${e.target.name.slice(3)}`).value = today();
+      if (e.target.name?.startsWith('dd_')) f(`dl_${e.target.name.slice(3)}`).checked = !!e.target.value;
+    });
+    f('max_rooms').addEventListener('input', () => { if (f('plan').value === 'enterprise') f('price').value = planDefaults('enterprise', f('max_rooms').value)?.price ?? f('price').value; });
+  }
   $('[data-save]', m.el).onclick = (ev) => enviar(ev.target, m, async () => {
-    const o = formData(m.el); o.product = i.product; if (!nuevo) o.cliente_id = v.cliente_id; else o.active = true;
+    const o = formData(m.el); o.product = i.product;
+    if (hx) { // módulos y lista de entrega salen de casillas sueltas
+      o.modules = Object.fromEntries(MODULE_KEYS.map((k) => [k, o[`mod_${k}`] === true]));
+      o.delivery = Object.fromEntries(DELIVERY.filter(([k]) => o[`dl_${k}`] || o[`dd_${k}`]).map(([k]) => [k, o[`dd_${k}`] || today()]));
+    } if (!nuevo) o.cliente_id = v.cliente_id; else o.active = true;
     if (!web && o.stage === 'activo' && nuevo && !o.valid_until) throw new Error('Un cliente activo necesita fecha de vencimiento; si aún no paga, déjelo como prospecto o demostración y registre su primer pago.');
     const saved = await guardarInstalacion(cleanInstalacion(o), nuevo ? null : i);
     S.instalaciones = [...S.instalaciones.filter((x) => x.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name, 'es'));
@@ -214,13 +272,14 @@ function formInst(i = null) {
 }
 
 const filaPago = (x, conInst = false) => {
+  S.pagoMap[x.id] = x;
   const i = S.instalaciones.find((y) => y.id === x.instalacion_id), c = cli(x.cliente_id), p = PRODUCTS[x.product];
   return `<tr><td data-l="Fecha">${esc(x.date)}</td>${conInst ? `<td data-l="Producto">${p ? chip(p) : ''}</td><td data-l="Instalación"><b>${esc(i?.name || '—')}</b><br><small>${esc(c?.name || '')}</small></td>` : ''}
     <td data-l="Valor" class="right">${cop(x.amount)}</td><td data-l="Medio">${esc(METHODS[x.method] || x.method)}${x.reference ? `<br><small>${esc(x.reference)}</small>` : ''}</td>
-    <td data-l="Cubre">${x.kind ? `${esc(WEB_KINDS[x.kind] || x.kind)}${x.note ? `<br><small>${esc(x.note)}</small>` : ''}` : `${esc(x.period_from)} → ${esc(x.period_to)}<br><small>${x.months} mes(es)${x.restart ? ' · reactivación' : ''}</small>`}</td><td data-l="Registró"><small>${esc(x.by || '')}</small></td></tr>`;
+    <td data-l="Cubre">${x.kind ? `${esc(WEB_KINDS[x.kind] || x.kind)}${x.note ? `<br><small>${esc(x.note)}</small>` : ''}` : `${esc(x.period_from)} → ${esc(x.period_to)}<br><small>${x.months} mes(es)${x.restart ? ' · reactivación' : ''}</small>`}</td><td data-l="Registró"><small>${esc(x.by || '')}</small></td><td class="right"><button class="btn sm" data-comprobante="${x.id}">Comprobante</button></td></tr>`;
 };
 const tablaPagos = (list, conInst) => list.length
-  ? `<div class="table-wrap"><table class="rt"><thead><tr><th>Fecha</th>${conInst ? '<th>Producto</th><th>Instalación</th>' : ''}<th class="right">Valor</th><th>Medio</th><th>Concepto</th><th>Registró</th></tr></thead><tbody>${list.map((x) => filaPago(x, conInst)).join('')}</tbody></table></div>`
+  ? `<div class="table-wrap"><table class="rt"><thead><tr><th>Fecha</th>${conInst ? '<th>Producto</th><th>Instalación</th>' : ''}<th class="right">Valor</th><th>Medio</th><th>Concepto</th><th>Registró</th><th></th></tr></thead><tbody>${list.map((x) => filaPago(x, conInst)).join('')}</tbody></table></div>`
   : '<div class="empty">Aún no hay pagos registrados.</div>';
 
 async function cargarHistorial(m, id) {
@@ -295,10 +354,57 @@ function formPago(i) {
     S.instalaciones = S.instalaciones.map((x) => (x.id === r.inst.id ? r.inst : x));
     S.pagos = null;
     toast('Pago registrado'); m.close(); render();
+    if (r.inst.product === 'hotelex') abrirFicha(r.inst, 'Pago registrado: ficha con el nuevo vencimiento'); // para aplicarla en el hotel
   });
 }
 
 /** Ejecuta el guardado mostrando el error dentro de la ventana, sin cerrarla. */
+/* ---------- ficha de licencia, contrato y comprobante ---------- */
+/** Ficha HXLIC1 de la instalación, lista para pegar en el hotel. Se puede regenerar cuando cambie el vencimiento (por ejemplo tras un pago). */
+function abrirFicha(inst, aviso = '') {
+  let texto;
+  try { texto = fichaDe(inst); } catch (e) { toast(e.message, true); return; }
+  const m = modal({ title: `Ficha de licencia: ${inst.name}`, wide: true, color: PRODUCTS.hotelex.color, body: `${aviso ? `<div class="note">${esc(aviso)}</div>` : ''}
+    <p>En el hotel: <b>Licencia, Esta licencia, Importar ficha</b>. Pegue este texto y confirme. Vence el <b>${esc(inst.valid_until)}</b>.</p>
+    <textarea class="ficha" rows="8" readonly aria-label="Ficha de licencia">${esc(texto)}</textarea>`, footer: '<button class="btn" data-x2>Cerrar</button><button class="btn primary" data-copy>Copiar ficha</button>' });
+  $('[data-x2]', m.el).onclick = m.close;
+  $('[data-copy]', m.el).onclick = async () => {
+    const ta = $('textarea', m.el); ta.select();
+    try { await navigator.clipboard.writeText(texto); toast('Ficha copiada'); } catch { document.execCommand?.('copy'); toast('Ficha seleccionada: copie con Ctrl+C'); }
+  };
+}
+
+/** Valida los datos, pide la puesta a punto (opcional) y genera el contrato con consecutivo atómico. */
+function abrirContrato(inst) {
+  const c = cli(inst.cliente_id), faltan = datosFaltantes(S.emisor, c, inst);
+  if (faltan.length) {
+    const m = modal({ title: 'Faltan datos para el contrato', color: PRODUCTS.hotelex.color, body: `<p>Complete estos datos y vuelva a generar:</p><ul>${faltan.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`,
+      footer: '<button class="btn" data-x2>Cerrar</button><button class="btn" data-emp>Mi empresa</button><button class="btn primary" data-cli>Editar cliente</button>' });
+    $('[data-x2]', m.el).onclick = m.close;
+    $('[data-emp]', m.el).onclick = () => { m.close(); location.hash = '#/empresa'; };
+    $('[data-cli]', m.el).onclick = () => { m.close(); formCliente(c); };
+    return;
+  }
+  const m = modal({ title: `Generar contrato: ${inst.name}`, color: PRODUCTS.hotelex.color, body: `<form class="form" novalidate>
+    <p class="full">Se genera con los datos guardados de ${esc(c.name)} y de este hotel, y queda registrado con su número consecutivo. No se puede borrar ni editar.</p>
+    ${field('Puesta a punto (COP, opcional)', 'puesta', '', { type: 'number', full: true, attrs: 'min="0" step="1" inputmode="numeric" placeholder="Solo si contrató la carga inicial de datos"' })}<div class="err full" hidden></div></form>`,
+    footer: '<button class="btn" data-x2>Cancelar</button><button class="btn primary" data-save>Generar contrato</button>' });
+  $('[data-x2]', m.el).onclick = m.close;
+  $('[data-save]', m.el).onclick = (ev) => enviar(ev.target, m, async () => {
+    const hoy = today(), puesta = Number(formData(m.el).puesta) || 0;
+    if (puesta < 0) throw new Error('La puesta a punto no puede ser negativa.');
+    const k = await generarContrato({ year: Number(hoy.slice(0, 4)), cliente_id: c.id, instalacion_id: inst.id, hotel_name: inst.name, date: hoy, by: S.user.email,
+      armar: (numero) => { const data = variablesContrato({ emisor: S.emisor, cliente: c, inst, numero, fecha: hoy, puesta }); return { text: rellenarPlantilla(PLANTILLA, data), data }; } });
+    m.close(); toast(`Contrato ${k.number} generado`);
+    mostrarHoja({ title: k.number, html: mdAHtml(k.text), color: PRODUCTS.hotelex.color });
+  });
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-comprobante]'); if (!b) return;
+  const x = S.pagoMap[b.dataset.comprobante]; if (!x) return;
+  mostrarHoja({ title: 'Comprobante de pago', html: comprobanteHtml(x, S.instalaciones.find((i) => i.id === x.instalacion_id), cli(x.cliente_id), S.emisor) });
+});
+
 async function enviar(btn, m, fn) {
   const box = $('.err', m.el); box.hidden = true; btn.disabled = true;
   try { await fn(); } catch (e) { box.textContent = e.code === 'permission-denied' ? 'Firestore rechazó el guardado (reglas).' : (e.message || String(e)); box.hidden = false; }
@@ -340,6 +446,12 @@ app.addEventListener('click', async (e) => {
   else if (a === 'lic-ver' || a === 'lic-aplicar') await licenciaHotel(a === 'lic-aplicar', S.instalaciones.find((i) => i.id === t.dataset.id), t);
   else if (a === 'exp-pagos') { const [h, ...r] = filasPagos(S.pagos || [], S.instalaciones, S.clientes); descargar(`control-pagos-${S.mes}.csv`, h, r); }
   else if (a === 'exp-cartera') { const [h, ...r] = filasCartera(S.instalaciones, S.clientes); descargar(`control-cartera-${today()}.csv`, h, r); }
+  else if (a === 'save-empresa') {
+    const f = $('#f-empresa'), err = $('.err', f); err.hidden = true; t.disabled = true;
+    try { S.emisor = await guardarEmisor(cleanEmisor(formData(f)), S.emisor); toast('Datos de la empresa guardados'); render(); }
+    catch (x) { err.textContent = x.code === 'permission-denied' ? 'Firestore rechazó el guardado (reglas sin publicar).' : (x.message || String(x)); err.hidden = false; }
+    t.disabled = false;
+  }
   else if (a === 'new-cli') formCliente();
   else if (a === 'ficha') fichaCliente(t.dataset.id);
   else if (a === 'new-inst') formInst({ product: t.dataset.p });

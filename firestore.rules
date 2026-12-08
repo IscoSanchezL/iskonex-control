@@ -29,10 +29,11 @@ service cloud.firestore {
     /* ---------- clientes: quien paga (dueño, correo, teléfono) ---------- */
     match /clientes/{id} {
       function validCliente(d) {
-        return d.keys().hasOnly(['name', 'tax_id', 'owner_name', 'owner_email', 'owner_phone', 'email', 'phone', 'city', 'notes', 'active', 'created_at', 'updated_at'])
+        return d.keys().hasOnly(['name', 'tax_id', 'owner_name', 'owner_email', 'owner_phone', 'owner_doc', 'owner_role', 'address', 'email', 'phone', 'city', 'notes', 'active', 'created_at', 'updated_at'])
           && d.keys().hasAll(['name', 'active', 'created_at'])
           && reqStr(d, 'name', 1, 120)
           && str(d, 'tax_id', 30) && str(d, 'owner_name', 100) && str(d, 'owner_email', 120) && str(d, 'owner_phone', 30)
+          && str(d, 'owner_doc', 30) && str(d, 'owner_role', 60) && str(d, 'address', 150)
           && str(d, 'email', 120) && str(d, 'phone', 30) && str(d, 'city', 60) && str(d, 'notes', 1000)
           && d.active is bool && d.created_at is string && d.created_at.size() == 19;
       }
@@ -46,7 +47,8 @@ service cloud.firestore {
     match /instalaciones/{id} {
       function validInst(d) {
         return d.keys().hasOnly(['cliente_id', 'product', 'name', 'domain', 'project', 'plan', 'billing_cycle', 'price', 'valid_until', 'grace_days',
-                                 'email', 'phone', 'suspended', 'suspended_reason', 'active', 'notes', 'created_at', 'updated_at', 'last_payment_date', 'last_payment_amount', 'stage', 'paid_total', 'firebase_config'])
+                                 'email', 'phone', 'suspended', 'suspended_reason', 'active', 'notes', 'created_at', 'updated_at', 'last_payment_date', 'last_payment_amount', 'stage', 'paid_total', 'firebase_config',
+                                 'max_rooms', 'max_users', 'modules', 'starts', 'delivery'])
           && d.keys().hasAll(['cliente_id', 'product', 'name', 'plan', 'billing_cycle', 'price', 'valid_until', 'grace_days', 'suspended', 'active', 'created_at'])
           && d.product in ['hotelex', 'scrum', 'vertice', 'web']
           && reqStr(d, 'cliente_id', 1, 40)
@@ -64,7 +66,24 @@ service cloud.firestore {
           && (!('last_payment_date' in d) || dateOrEmpty(d, 'last_payment_date'))
           && (!('paid_total' in d) || (d.paid_total is number && d.paid_total >= 0 && d.paid_total <= 10000000000))
           && (!('last_payment_amount' in d) || (d.last_payment_amount is number && d.last_payment_amount > 0))
-          && (!('firebase_config' in d) || (d.product == 'hotelex' && validFbConfig(d.firebase_config)));
+          && (!('firebase_config' in d) || (d.product == 'hotelex' && validFbConfig(d.firebase_config)))
+          // Licencia de Hotelex: topes, módulos, inicio y lista de entrega (solo en hoteles)
+          && (!('max_rooms' in d) || (d.product == 'hotelex' && d.max_rooms is int && d.max_rooms >= 1 && d.max_rooms <= 1000))
+          && (!('max_users' in d) || (d.product == 'hotelex' && d.max_users is int && d.max_users >= 1 && d.max_users <= 500))
+          && (!('modules' in d) || (d.product == 'hotelex' && validModules(d.modules)))
+          && (!('starts' in d) || (d.product == 'hotelex' && dateOrEmpty(d, 'starts')))
+          && (!('delivery' in d) || (d.product == 'hotelex' && validDelivery(d.delivery)));
+      }
+      function validModules(m) {
+        return m is map && m.keys().hasOnly(['fnb', 'compras', 'minibar', 'conciliacion', 'correo'])
+          && (!('fnb' in m) || m.fnb is bool) && (!('compras' in m) || m.compras is bool) && (!('minibar' in m) || m.minibar is bool)
+          && (!('conciliacion' in m) || m.conciliacion is bool) && (!('correo' in m) || m.correo is bool);
+      }
+      function fechaEn(m, k) { return !(k in m) || (m[k] is string && m[k].matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')); }
+      function validDelivery(m) {
+        return m is map && m.keys().hasOnly(['cotizacion', 'contrato', 'pago', 'firebase', 'reglas', 'worker_correo', 'dominio', 'ficha', 'acceso', 'capacitacion'])
+          && fechaEn(m, 'cotizacion') && fechaEn(m, 'contrato') && fechaEn(m, 'pago') && fechaEn(m, 'firebase') && fechaEn(m, 'reglas')
+          && fechaEn(m, 'worker_correo') && fechaEn(m, 'dominio') && fechaEn(m, 'ficha') && fechaEn(m, 'acceso') && fechaEn(m, 'capacitacion');
       }
       // Configuración web de Firebase de un hotel (pública por diseño): solo claves conocidas, todas de texto corto.
       function validFbConfig(c) {
@@ -113,6 +132,55 @@ service cloud.firestore {
       allow create: if isAdmin()
         && pagoComun(request.resource.data)
         && (pagoLicencia(request.resource.data) || pagoWeb(request.resource.data));
+      allow update, delete: if false;
+    }
+
+    /* ---------- Mi empresa: datos del emisor de los contratos (config/emisor). Solo administradores; la ciudad es obligatoria. ---------- */
+    match /config/{id} {
+      function validEmisor(d) {
+        return d.keys().hasOnly(['name', 'doc', 'city', 'address', 'email', 'phone', 'created_at', 'updated_at'])
+          && d.keys().hasAll(['name', 'doc', 'city', 'created_at'])
+          && reqStr(d, 'name', 1, 120) && reqStr(d, 'doc', 1, 30) && reqStr(d, 'city', 1, 60)
+          && str(d, 'address', 150) && str(d, 'email', 120) && str(d, 'phone', 30)
+          && d.created_at is string && d.created_at.size() == 19;
+      }
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && id == 'emisor' && validEmisor(request.resource.data);
+      allow delete: if false;
+    }
+
+    /* ---------- consecutivo de contratos: contadores/contrato-AAAA. Solo sube de uno en uno (nada se reinicia ni se borra). ---------- */
+    match /contadores/{id} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && id.matches('^contrato-[0-9]{4}$')
+        && request.resource.data.keys().hasOnly(['n', 'year', 'updated_at'])
+        && request.resource.data.n == 1 && request.resource.data.year is int && 'contrato-' + string(request.resource.data.year) == id
+        && request.resource.data.updated_at is string;
+      allow update: if isAdmin() && id.matches('^contrato-[0-9]{4}$')
+        && request.resource.data.keys().hasOnly(['n', 'year', 'updated_at'])
+        && request.resource.data.n == resource.data.n + 1 && request.resource.data.year == resource.data.year
+        && request.resource.data.updated_at is string;
+      allow delete: if false;
+    }
+
+    /* ---------- contratos generados: documento inmutable (instantánea del texto y de los datos). Se crea ligado al consecutivo; no se edita ni se borra. ---------- */
+    match /contratos/{id} {
+      function validContrato(d) {
+        return d.keys().hasOnly(['number', 'seq', 'year', 'cliente_id', 'instalacion_id', 'product', 'hotel_name', 'date', 'text', 'data', 'by', 'created_at'])
+          && d.keys().hasAll(['number', 'seq', 'year', 'cliente_id', 'instalacion_id', 'product', 'hotel_name', 'date', 'text', 'data', 'by', 'created_at'])
+          && d.product == 'hotelex'
+          && d.seq is int && d.seq >= 1 && d.year is int && d.year >= 2020 && d.year <= 2100
+          && d.number is string && d.number.matches('^CTR-[0-9]{4}-[0-9]{3,}$') && d.number.matches('^CTR-' + string(d.year) + '-.*')
+          && reqStr(d, 'cliente_id', 1, 40) && reqStr(d, 'instalacion_id', 1, 40) && reqStr(d, 'hotel_name', 1, 120)
+          && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && d.text is string && d.text.size() > 100 && d.text.size() <= 60000 && d.data is map
+          && reqStr(d, 'by', 1, 120) && d.created_at is string && d.created_at.size() == 19
+          && exists(/databases/$(database)/documents/clientes/$(d.cliente_id))
+          && exists(/databases/$(database)/documents/instalaciones/$(d.instalacion_id))
+          && getAfter(/databases/$(database)/documents/contadores/$('contrato-' + string(d.year))).data.n == d.seq;
+      }
+      allow read: if isAdmin();
+      allow create: if isAdmin() && validContrato(request.resource.data);
       allow update, delete: if false;
     }
 

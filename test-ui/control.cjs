@@ -151,8 +151,80 @@ const step = async (name, fn) => {
   await step('el resumen y Pagos suman el sitio web sin tocar el ingreso mensual', async () => {
     await ir('#/resumen'); const r = (await p.locator('main').innerText()).replace(/\n/g, ' ');
     await ir('#/pagos'); await p.waitForSelector('table'); const g = (await p.locator('main').innerText()).replace(/\n/g, ' ');
-    return { fail: !/Web/.test(r) || !/entregados/.test(r) || !/478\.000/.test(r) || !/ANT-1/.test(g) || !/3\.000\.000/.test(g), msg: r.slice(0, 80) };
+    return { fail: !/Web/.test(r) || !/entregados/.test(r) || !/648\.000/.test(r) || !/ANT-1/.test(g) || !/3\.000\.000/.test(g), msg: r.slice(0, 80) };
   });
+  console.log('— Entrega de una licencia (datos ficticios)');
+  const hoyUI = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
+  await step('Mi empresa: sin ciudad no se guarda; con los datos del emisor sí', async () => {
+    await ir('#/empresa'); await p.waitForSelector('#f-empresa');
+    await p.fill('#f-empresa [name=name]', 'Emisor de Prueba'); await p.fill('#f-empresa [name=doc]', '1000000001'); await p.click('[data-act=save-empresa]'); await p.waitForTimeout(500);
+    const e = await p.locator('#f-empresa .err').innerText();
+    await p.fill('#f-empresa [name=city]', 'Ciudad de Prueba'); await p.fill('#f-empresa [name=address]', 'Calle 1 n.º 2-3'); await p.fill('#f-empresa [name=email]', 'emisor@example.com'); await p.fill('#f-empresa [name=phone]', '+57 300 000 0001');
+    await p.click('[data-act=save-empresa]'); await p.waitForTimeout(700); await ir('#/clientes'); await ir('#/empresa');
+    const c = await p.inputValue('#f-empresa [name=city]');
+    return { fail: !/ciudad/i.test(e) || c !== 'Ciudad de Prueba', msg: e };
+  });
+  await step('crear el cliente con representante, y un hotel: el plan rellena topes, módulos y precio', async () => {
+    await ir('#/clientes'); await p.click('[data-act=new-cli]'); await p.waitForSelector('.modal');
+    await llenar({ name: 'Hotel Ficticio SAS', tax_id: '900000001-1', city: 'Ciudad de Prueba', owner_name: 'Persona de Prueba', owner_email: 'dueno@example.com', owner_phone: '+57 300 000 0002' }); await guardar();
+    await ir('#/p/hotelex'); await p.click('[data-act=new-inst][data-p=hotelex]'); await p.waitForSelector('.modal');
+    await llenar({ cliente_id: await p.locator('.modal [name=cliente_id] option', { hasText: 'Hotel Ficticio SAS' }).getAttribute('value'), name: 'Hotel Ficticio', domain: 'hotel.example.com' });
+    const v = async () => ({ r: await p.inputValue('.modal [name=max_rooms]'), u: await p.inputValue('.modal [name=max_users]'), pr: await p.inputValue('.modal [name=price]'), mods: await p.locator('.modal [name^=mod_]').evaluateAll((l) => l.map((x) => x.checked)) });
+    await p.selectOption('.modal [name=plan]', 'start'); const a = await v();
+    await p.selectOption('.modal [name=plan]', 'pro'); const b2 = await v();
+    await p.selectOption('.modal [name=plan]', 'enterprise'); await p.fill('.modal [name=max_rooms]', '45'); await p.waitForTimeout(100); const c2 = await v();
+    await p.selectOption('.modal [name=plan]', 'plus'); const d = await v();
+    const ok1 = a.r === '10' && a.u === '3' && a.pr === '170000' && a.mods.every((x) => !x) && b2.r === '20' && b2.u === '5' && b2.pr === '240000' && b2.mods.join() === 'false,true,true,true,true'
+      && c2.pr === '375000' && d.r === '30' && d.u === '10' && d.pr === '300000' && d.mods.every(Boolean);
+    await llenar({ stage: 'prospecto', valid_until: '2027-03-01', starts: '2026-12-20' }); await guardar();
+    const t = await p.locator('#tabla-inst').innerText();
+    return { fail: !ok1 || !/Hotel Ficticio/.test(t), msg: JSON.stringify([a.pr, b2.pr, c2.pr, d.pr]) };
+  });
+  const abrirHotel = async () => { await ir('#/p/hotelex'); await p.locator('#tabla-inst tr', { hasText: 'Hotel Ficticio' }).click(); await p.waitForSelector('.modal [data-ficha]'); };
+  await step('«Generar contrato» con datos incompletos lista lo que falta y no genera nada', async () => {
+    await abrirHotel(); await p.click('.modal [data-contrato]'); await p.waitForSelector('.modal li');
+    const t = (await p.locator('.modal li').allInnerTexts()).join('|'); await p.keyboard.press('Escape');
+    return { fail: !/Cliente: dirección/.test(t) || !/cédula del representante/.test(t) || !/calidad/.test(t) || /Mi empresa/.test(t), msg: t };
+  });
+  await step('completar el cliente y generar el contrato: número consecutivo y hoja con los datos', async () => {
+    await ir('#/clientes'); await p.locator('#tabla-clientes tr', { hasText: 'Hotel Ficticio SAS' }).click(); await p.waitForSelector('.modal [data-edit-cli]'); await p.click('.modal [data-edit-cli]'); await p.waitForSelector('.modal [name=owner_doc]');
+    await llenar({ address: 'Carrera 4 n.º 5-6', owner_doc: '1000000002', owner_role: 'representante legal' }); await guardar();
+    await abrirHotel(); await p.click('.modal [data-contrato]'); await p.waitForSelector('.modal [name=puesta]'); await p.click('.modal [data-save]'); await p.waitForSelector('.hoja');
+    const h = await p.locator('.hoja').innerText(); const sello = await p.locator('.modal header h2').innerText();
+    return { fail: !/^CTR-\d{4}-001$/.test(sello) || !/Hotel Ficticio SAS/.test(h) || !/Persona de Prueba/.test(h) || !/trescientos mil pesos colombianos/.test(h) || !/plan Plus/.test(h) || !/Restaurante y bar/.test(h) || /borrador|\{\{|\[\[/i.test(h), msg: sello };
+  });
+  await step('la hoja se imprime limpia: sin botones ni resto de la pantalla', async () => {
+    await p.evaluate(() => document.body.classList.add('printing')); await p.emulateMedia({ media: 'print' });
+    const r = await p.evaluate(() => ({ app: getComputedStyle(document.querySelector('#app')).display, pie: getComputedStyle(document.querySelector('.modal footer')).display, cab: getComputedStyle(document.querySelector('.modal header')).display, hoja: getComputedStyle(document.querySelector('.hoja')).display }));
+    await p.emulateMedia({ media: 'screen' }); await p.evaluate(() => document.body.classList.remove('printing')); await p.keyboard.press('Escape');
+    return { fail: r.app !== 'none' || r.pie !== 'none' || r.cab !== 'none' || r.hoja === 'none', msg: JSON.stringify(r) };
+  });
+  await step('el segundo contrato lleva el consecutivo 002 y el cliente los lista', async () => {
+    await abrirHotel(); await p.click('.modal [data-contrato]'); await p.waitForSelector('.modal [name=puesta]'); await p.fill('.modal [name=puesta]', '500000'); await p.click('.modal [data-save]'); await p.waitForSelector('.hoja');
+    const sello = await p.locator('.modal header h2').innerText(); const h = await p.locator('.hoja').innerText(); await p.keyboard.press('Escape');
+    await ir('#/clientes'); await p.locator('#tabla-clientes tr', { hasText: 'Hotel Ficticio SAS' }).click(); await p.waitForSelector('#ctr-list table');
+    const l = await p.locator('#ctr-list').innerText(); await p.click('#ctr-list [data-ctr]'); await p.waitForSelector('.hoja'); const otra = await p.locator('.hoja').innerText(); await p.keyboard.press('Escape'); await p.keyboard.press('Escape');
+    return { fail: !/-002$/.test(sello) || !/500\.000 pesos colombianos/.test(h) || !/-001/.test(l) || !/-002/.test(l) || !/Contrato n\.º CTR-/.test(otra), msg: l.replace(/\n/g, ' ').slice(0, 80) };
+  });
+  await step('ficha de licencia: HXLIC1 que se decodifica al plan, topes, módulos y vencimiento', async () => {
+    await abrirHotel(); await p.click('.modal [data-ficha]'); await p.waitForSelector('textarea.ficha');
+    const t = await p.inputValue('textarea.ficha'); const f = await p.evaluate((x) => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(x.slice(7)), (c) => c.charCodeAt(0)))), t);
+    const instr = await p.locator('.modal').last().innerText(); await p.keyboard.press('Escape');
+    return { fail: !t.startsWith('HXLIC1.') || f.plan !== 'plus' || f.max_rooms !== 30 || f.max_users !== 10 || f.valid_until !== '2027-03-01' || f.lock_from !== '2027-03-08' || f.starts !== '2026-12-20' || f.trial !== false || f.currency !== 'COP' || !/Importar ficha/.test(instr), msg: JSON.stringify(f).slice(0, 80) };
+  });
+  await step('lista de entrega: la casilla pone la fecha de hoy, se guarda y vuelve a salir marcada', async () => {
+    await abrirHotel(); await p.check('.modal [name=dl_cotizacion]'); const d = await p.inputValue('.modal [name=dd_cotizacion]'); await p.fill('.modal [name=dd_dominio]', '2026-12-15'); await guardar();
+    await abrirHotel(); const a = await p.isChecked('.modal [name=dl_cotizacion]'), b2 = await p.isChecked('.modal [name=dl_dominio]'), c2 = await p.isChecked('.modal [name=dl_contrato]'), n = await p.locator('.modal [name^=dl_]').count();
+    await p.keyboard.press('Escape'); return { fail: d !== hoyUI || !a || !b2 || c2 || n !== 10, msg: `${d} · ${n} puntos` };
+  });
+  await step('registrar un pago de Hotelex ofrece la ficha nueva y el historial imprime el comprobante', async () => {
+    await abrirHotel(); await p.click('.modal [data-pay]'); await p.waitForSelector('.modal [name=months]'); await llenar({ reference: 'TRF-9' }); await guardar(); await p.waitForSelector('textarea.ficha');
+    const f = await p.evaluate((x) => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(x.slice(7)), (c) => c.charCodeAt(0)))), await p.inputValue('textarea.ficha'));
+    await p.keyboard.press('Escape'); await abrirHotel(); await p.waitForSelector('#hist [data-comprobante]'); await p.click('#hist [data-comprobante]'); await p.waitForSelector('.hoja');
+    const h = await p.locator('.hoja').innerText(); await p.keyboard.press('Escape'); await p.keyboard.press('Escape');
+    return { fail: f.valid_until !== '2027-04-01' || !/Comprobante de pago\. No es factura electrónica/.test(h) || !/Hotel Ficticio SAS/.test(h) || !/TRF-9/.test(h) || !/300\.000/.test(h) || !/2027-03-01|1 de marzo de 2027/.test(h), msg: f.valid_until };
+  });
+
   await step('los datos siguen ahí tras recargar la página', async () => {
     await p.reload(); await p.waitForSelector('.shell'); await ir('#/clientes'); const t = await p.locator('#tabla-clientes').innerText(); return { fail: !/Grupo Mar SAS/.test(t) };
   });
@@ -169,6 +241,12 @@ const step = async (name, fn) => {
     await q.goto(BASE + '#/clientes'); await q.waitForFunction(() => window.__emuGoogleLogin); await q.evaluate(() => window.__emuGoogleLogin('admin@control.test')); await q.waitForSelector('.shell');
     const ancho = await q.evaluate(() => document.documentElement.scrollWidth - innerWidth); await q.click('[data-act=menu]'); await q.waitForTimeout(300);
     const vis = await q.locator('.side.open').count(); return { fail: ancho > 1 || !vis, msg: `exceso ${ancho}px` };
+  });
+
+  await step('en celular, Mi empresa y la hoja del comprobante caben sin desplazamiento horizontal', async () => {
+    await q.evaluate(() => { location.hash = '#/empresa'; }); await q.waitForSelector('#f-empresa'); const a = await q.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    await q.evaluate(() => { location.hash = '#/pagos'; }); await q.waitForSelector('[data-comprobante]'); await q.click('[data-comprobante]'); await q.waitForSelector('.hoja'); const b3 = await q.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    return { fail: a > 1 || b3 > 1, msg: `${a}px · ${b3}px` };
   });
 
   console.log('Errores JS:', errs.length ? [...new Set(errs)] : 'ninguno');

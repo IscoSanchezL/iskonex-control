@@ -1,5 +1,5 @@
 // Acceso a los datos: clientes e instalaciones. Nada se borra (se desactiva).
-import { db, doc, getDoc, getDocs, setDoc, collection, writeBatch, query, where, orderBy, limit } from './firebase.js';
+import { db, doc, getDoc, getDocs, setDoc, collection, writeBatch, runTransaction, query, where, orderBy, limit } from './firebase.js';
 import { nowTs, rangoMes } from './modelo.js';
 
 const newId = () => doc(collection(db, 'clientes')).id; // id automático de Firestore (sirve para cualquier colección)
@@ -8,11 +8,21 @@ export async function esAdmin(email) {
   try { return (await getDoc(doc(db, 'admins', String(email).toLowerCase()))).exists(); } catch { return false; }
 }
 
+/** Datos de quien emite los contratos (config/emisor). Si no se puede leer (reglas aún sin publicar) la app sigue funcionando. */
+export async function leerEmisor() {
+  try { const s = await getDoc(doc(db, 'config', 'emisor')); return s.exists() ? s.data() : null; } catch { return null; }
+}
+export async function guardarEmisor(data, previo) {
+  const body = { ...data, created_at: previo?.created_at || nowTs(), updated_at: nowTs() };
+  await setDoc(doc(db, 'config', 'emisor'), body);
+  return body;
+}
+
 export async function cargarTodo() {
   const [c, i] = await Promise.all([getDocs(collection(db, 'clientes')), getDocs(collection(db, 'instalaciones'))]);
   const clientes = c.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.name.localeCompare(b.name, 'es'));
   const instalaciones = i.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.name.localeCompare(b.name, 'es'));
-  return { clientes, instalaciones };
+  return { clientes, instalaciones, emisor: await leerEmisor() };
 }
 
 /** Crea o actualiza. `data` ya viene limpio (modelo.js). Conserva created_at al editar. */
@@ -76,4 +86,28 @@ export async function registrarPagoWeb(inst, pago, by) {
   b.update(doc(db, 'instalaciones', inst.id), cambios);
   await b.commit();
   return { pago: { id: pref.id, ...body }, inst: { ...inst, ...cambios } };
+}
+
+/* ---------- contratos ---------- */
+/** Contratos de un cliente, del más reciente al más antiguo (consulta por un solo campo: no necesita índice). */
+export async function contratosDe(clienteId) {
+  const s = await getDocs(query(collection(db, 'contratos'), where('cliente_id', '==', clienteId)));
+  return s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => b.created_at.localeCompare(a.created_at) || b.seq - a.seq);
+}
+/**
+ * Genera el contrato en UNA transacción: toma el consecutivo del año (contadores/contrato-AAAA), lo sube y guarda el contrato
+ * como documento inmutable (instantánea del texto y de los datos). `armar(numero)` devuelve el texto con ese número ya puesto.
+ * Si algo falla no se gasta el número. Nunca se borra ni se edita un contrato.
+ */
+export async function generarContrato({ year, cliente_id, instalacion_id, hotel_name, date, armar, by }) {
+  const cref = doc(db, 'contadores', `contrato-${year}`), kref = doc(collection(db, 'contratos'));
+  return runTransaction(db, async (tx) => {
+    const cur = await tx.get(cref), seq = (cur.exists() ? cur.data().n : 0) + 1, ts = nowTs();
+    const number = `CTR-${year}-${String(seq).padStart(3, '0')}`;
+    const { text, data } = armar(number);
+    tx.set(cref, { n: seq, year, updated_at: ts });
+    const body = { number, seq, year, cliente_id, instalacion_id, product: 'hotelex', hotel_name, date, text, data, by, created_at: ts };
+    tx.set(kref, body);
+    return { id: kref.id, ...body };
+  });
 }

@@ -33,6 +33,7 @@ fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(path.join(out, 'js'), { recursive: true });
 await build({
   entryPoints: [path.join(root, 'src/app.js')], outfile: path.join(out, 'js/app.js'), bundle: true, format: 'esm', target: 'es2022', minify: true, legalComments: 'none', logLevel: 'warning',
+  loader: { '.md': 'text' },
   define: { __FIREBASE_CONFIG__: JSON.stringify(config), __EMULATOR__: String(EMU) },
 });
 fs.cpSync(path.join(root, 'public'), out, { recursive: true });

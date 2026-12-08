@@ -83,11 +83,49 @@ export function cleanCliente(i) {
     owner_name: text(i.owner_name, 100, 'El nombre del propietario'),
     owner_email: mail(i.owner_email, 'El correo del propietario'),
     owner_phone: phone(i.owner_phone, 'El teléfono del propietario'),
+    owner_doc: text(i.owner_doc, 30, 'La cédula del representante'),
+    owner_role: text(i.owner_role, 60, 'La calidad del representante'),
+    address: text(i.address, 150, 'La dirección'),
     email: mail(i.email, 'El correo de contacto'),
     phone: phone(i.phone, 'El teléfono de contacto'),
     city: text(i.city, 60, 'La ciudad'),
     notes: text(i.notes, 1000, 'Las notas'),
     active: !(i.active === false || i.active === 'false'),
+  };
+}
+
+/* ---------- planes de Hotelex: topes, módulos y precio ---------- */
+export const MODULES = { fnb: 'Restaurante y bar', compras: 'Compras y almacenes', minibar: 'Minibar', conciliacion: 'Conciliación diaria', correo: 'Correo de confirmación automático' };
+export const MODULE_KEYS = Object.keys(MODULES);
+/** Precio de Enterprise: $300.000 hasta 30 habitaciones + $5.000 por cada una sobre 30. Con más de 60 se negocia: el valor es solo referencia. */
+export const precioEnterprise = (rooms) => 300000 + 5000 * Math.max(0, Math.floor(Number(rooms) || 0) - 30);
+export const HOTELEX_PLANS = {
+  start: { name: 'Start', rooms: 10, users: 3, price: 170000, modules: [] },
+  pro: { name: 'Pro', rooms: 20, users: 5, price: 240000, modules: ['compras', 'minibar', 'conciliacion', 'correo'] },
+  plus: { name: 'Plus', rooms: 30, users: 10, price: 300000, modules: MODULE_KEYS },
+  enterprise: { name: 'Enterprise', rooms: 31, users: 20, price: 305000, modules: MODULE_KEYS },
+};
+/** Topes, módulos y precio que se rellenan al elegir el plan (todo editable). `rooms` solo cambia el precio de Enterprise. */
+export function planDefaults(plan, rooms) {
+  const d = HOTELEX_PLANS[plan]; if (!d) return null;
+  const max_rooms = plan === 'enterprise' && Number.isInteger(Number(rooms)) && Number(rooms) > 0 ? Number(rooms) : d.rooms;
+  return { max_rooms, max_users: d.users, modules: Object.fromEntries(MODULE_KEYS.map((k) => [k, d.modules.includes(k)])), price: plan === 'enterprise' ? precioEnterprise(max_rooms) : d.price };
+}
+/** Lista de entrega de un hotel nuevo: cada punto guarda la fecha en que se cumplió. */
+export const DELIVERY = [['cotizacion', 'Cotización aceptada'], ['contrato', 'Contrato firmado'], ['pago', 'Pago registrado'], ['firebase', 'Proyecto de Firebase creado'], ['reglas', 'Reglas publicadas'],
+  ['worker_correo', 'Worker de correo'], ['dominio', 'Dominio'], ['ficha', 'Ficha aplicada en el hotel'], ['acceso', 'Acceso entregado al propietario'], ['capacitacion', 'Capacitación de 30 minutos']];
+const DELIVERY_KEYS = DELIVERY.map(([k]) => k);
+export function cleanDelivery(d) {
+  const out = {};
+  for (const k of DELIVERY_KEYS) { const v = d?.[k]; if (v === undefined || v === '' || v === null || v === false) continue; if (!isIso(v)) throw new Error('Una fecha de la lista de entrega no es válida.'); out[k] = v; }
+  return out;
+}
+/** Datos de quien emite el contrato (config/emisor). La ciudad es obligatoria: sin ella no hay ciudad de firma. */
+export function cleanEmisor(i) {
+  return {
+    name: text(i.name, 120, 'el nombre', { required: true }), doc: text(i.doc, 30, 'La cédula', { required: true }),
+    city: text(i.city, 60, 'la ciudad', { required: true }), address: text(i.address, 150, 'La dirección'),
+    email: mail(i.email, 'El correo'), phone: phone(i.phone, 'El teléfono'),
   };
 }
 
@@ -130,9 +168,24 @@ export function cleanInstalacion(i) {
   const suspended = i.suspended === true || i.suspended === 'true';
   const suspended_reason = text(i.suspended_reason, 200, 'El motivo de la suspensión');
   if (suspended && suspended_reason.length < 5) throw new Error('Escriba el motivo de la suspensión (mínimo 5 caracteres).');
-  const firebase_config = product.key === 'hotelex' ? cleanFirebaseConfig(i.firebase_config) : null;
+  const hotelex = product.key === 'hotelex';
+  const firebase_config = hotelex ? cleanFirebaseConfig(i.firebase_config) : null;
+  let extra = {};
+  if (hotelex) {
+    const d = planDefaults(plan), starts = String(i.starts || '').trim();
+    if (starts && !isIso(starts)) throw new Error('La fecha de inicio de la licencia no es válida.');
+    if (d) {
+      const num = (v, def) => (v === '' || v === undefined || v === null ? def : Number(v));
+      const max_rooms = num(i.max_rooms, d.max_rooms), max_users = num(i.max_users, d.max_users);
+      if (!Number.isInteger(max_rooms) || max_rooms < 1 || max_rooms > 1000) throw new Error('Las habitaciones deben ser un entero entre 1 y 1000.');
+      if (!Number.isInteger(max_users) || max_users < 1 || max_users > 500) throw new Error('Los usuarios deben ser un entero entre 1 y 500.');
+      const modules = Object.fromEntries(MODULE_KEYS.map((k) => [k, i.modules && k in i.modules ? i.modules[k] === true || i.modules[k] === 'true' : d.modules[k]]));
+      extra = { max_rooms, max_users, modules };
+    }
+    extra = { ...extra, starts, delivery: cleanDelivery(i.delivery) };
+  }
   return {
-    ...(firebase_config && { firebase_config }),
+    ...(firebase_config && { firebase_config }), ...extra,
     cliente_id: String(i.cliente_id).trim(), product: product.key,
     name: text(i.name, 120, `el nombre ${product.de}`, { required: true }),
     domain: domain(i.domain), project: text(i.project, 80, 'El proyecto de Firebase'),

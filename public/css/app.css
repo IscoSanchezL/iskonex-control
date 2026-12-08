@@ -92,3 +92,26 @@ label.chk { display: flex; gap: 8px; align-items: center; font-weight: 500; colo
   .g3, .g4, .g2 { grid-template-columns: minmax(0, 1fr); } .content { padding: 16px 16px 60px; } .top { padding: 10px 16px; } .form { grid-template-columns: minmax(0, 1fr); }
   table.rt thead { display: none; } table.rt tr { display: block; border: 1px solid var(--border); border-radius: 12px; margin-bottom: 10px; padding: 6px 4px; } table.rt td { display: flex; gap: 10px; justify-content: space-between; border: 0; padding: 4px 10px; } table.rt td::before { content: attr(data-l); color: var(--muted); font-size: .75rem; font-weight: 700; text-transform: uppercase; flex: none; }
 }
+
+/* ---------- hoja A4 (contrato y comprobante): en pantalla se ve como papel; al imprimir sale solo la hoja ---------- */
+.modal.wide:has(.hoja) { width: min(900px, 100%); }
+.hoja { background: #fff; color: #111; font: 14px/1.55 Georgia, 'Times New Roman', serif; padding: 18px 16px; border: 1px solid var(--border); border-radius: 6px; overflow-x: auto; }
+@media (min-width: 900px) { .hoja { width: 210mm; max-width: 100%; margin: 0 auto; padding: 20mm 18mm; } }
+.hoja h1 { font-size: 1.25rem; text-align: center; margin: 0 0 14px; } .hoja h2 { font-size: 1rem; margin: 18px 0 6px; }
+.hoja p { margin: 0 0 8px; text-align: justify; } .hoja p.aviso { text-align: center; font-size: 1.05rem; } .hoja p.muted { color: #555; font-size: .85rem; }
+.hoja table { width: 100%; border-collapse: collapse; margin: 10px 0; page-break-inside: avoid; } .hoja th, .hoja td { border: 1px solid #999; padding: 6px 8px; text-align: left; vertical-align: top; }
+.hoja thead th { background: #eee; } .hoja hr { border: 0; border-top: 1px solid #999; margin: 18px 0; }
+.hoja h2, .hoja h1 { break-after: avoid; } .hoja p { orphans: 3; widows: 3; }
+textarea.ficha { width: 100%; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; word-break: break-all; }
+.modgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 4px 12px; }
+.entrega { display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: 6px 12px; align-items: center; }
+@page { size: A4; margin: 18mm 16mm 20mm; @bottom-center { content: 'Página ' counter(page) ' de ' counter(pages); font: 10px Georgia, serif; color: #444; } }
+@media print {
+  body.printing > *:not(.overlay) { display: none !important; }
+  body.printing .overlay { position: static; display: block; background: none; padding: 0; overflow: visible; }
+  body.printing .modal { width: auto !important; max-height: none; box-shadow: none; border: 0; display: block; }
+  body.printing .modal header, body.printing .modal footer { display: none !important; }
+  body.printing .modal .body { display: block; padding: 0; overflow: visible; }
+  body.printing .hoja { border: 0; padding: 0; width: auto; font-size: 11.5pt; overflow: visible; }
+  body.printing .hoja th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
