@@ -180,10 +180,11 @@ test('config de Firebase: solo Hotelex la guarda', () => {
 test('licencia del hotel: lo que se escribe y cómo se compara', () => {
   const i = inst({ plan: 'pro', valid_until: '2027-01-20', grace_days: 7 });
   const l = licenciaDe(i, 'Dueño@Ejemplo.com', '2026-12-08 10:00:00');
-  assert.deepEqual([l.plan, l.valid_until, l.grace_days, l.suspended, l.updated_by], ['pro', '2027-01-20', 7, false, 'dueño@ejemplo.com']);
+  assert.deepEqual([l.plan, l.valid_until, l.grace_days, l.lock_from, l.suspended, l.currency, l.updated_by], ['pro', '2027-01-20', 7, '2027-01-27', false, 'COP', 'dueño@ejemplo.com']);
   assert.equal(sincronia(i, null), 'sin_licencia');
   assert.equal(sincronia(i, l), 'ok');
   assert.equal(sincronia({ ...i, valid_until: '2027-02-20' }, l), 'desfasada');
+  assert.equal(sincronia({ ...i, max_users: 9 }, l), 'desfasada'); assert.equal(sincronia({ ...i, price: 1 }, l), 'desfasada');
   const off = licenciaDe({ ...i, active: false }, 'a@b.co');
   assert.equal(off.suspended, true); assert.match(off.suspended_reason, /inactiva/);
   assert.equal(licenciaDe({ ...i, suspended: true, suspended_reason: 'Falta de pago' }, 'a@b.co').suspended_reason, 'Falta de pago');

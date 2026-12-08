@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { cleanInstalacion, cleanEmisor, cleanCliente, cleanDelivery, planDefaults, precioEnterprise, HOTELEX_PLANS, DELIVERY, MODULE_KEYS } from '../src/modelo.js';
+import { licenciaDe, cleanInstalacion, cleanEmisor, cleanCliente, cleanDelivery, planDefaults, precioEnterprise, HOTELEX_PLANS, DELIVERY, MODULE_KEYS } from '../src/modelo.js';
 import { letras, valorLetras, fechaLetras, fechaCorta, datosFaltantes, variablesContrato, rellenarPlantilla, mdAHtml } from '../src/contrato.js';
 import { contenidoFicha, codificarFicha, decodificarFicha, fichaDe, validarFicha } from '../src/ficha.js';
 
@@ -113,4 +113,11 @@ test('ficha: rechaza lo que Hotelex rechazaría', () => {
 test('ficha: tras un pago el nuevo vencimiento sale en la ficha', () => {
   const antes = contenidoFicha(inst()), despues = contenidoFicha({ ...inst(), valid_until: '2027-02-20' });
   assert.deepEqual([antes.valid_until, despues.valid_until, despues.lock_from], ['2027-01-20', '2027-02-20', '2027-02-27']);
+});
+
+test('aplicar al hotel: el documento tiene solo los campos que las reglas de Hotelex aceptan y pasa su validación', () => {
+  const permitidos = ['id', 'plan', 'trial', 'max_rooms', 'max_users', 'modules', 'starts', 'valid_until', 'grace_days', 'lock_from', 'suspended', 'suspended_reason', 'billing_cycle', 'price', 'currency', 'notes', 'updated_at', 'updated_by'];
+  const l = licenciaDe(inst(), 'a@example.com', '2026-12-08 10:00:00');
+  assert.deepEqual(Object.keys(l).filter((k) => !permitidos.includes(k)), []);
+  assert.ok(l.lock_from >= l.valid_until); validarFicha(l);
 });

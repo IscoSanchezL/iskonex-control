@@ -26,11 +26,11 @@ Consola privada del dueño de ISKONEX (`control.iskonex.com`). Una sola platafor
 - Cabeceras estrictas y `noindex` (`scripts/build.mjs`).
 
 ## Comandos
-- `npm test` (modelo, contrato, ficha y comprobante, 45) · `npm run test:emulator` (reglas, 155) · interfaz: `npm run emulators`, `npm run seed:emulator` (resembrar antes de cada corrida), `npm run build:emulator && node scripts/serve.mjs dist-emulator 5174`, `node test-ui/control.cjs` (42 pasos).
+- `npm test` (modelo, contrato, ficha y comprobante, 46) · `npm run test:emulator` (reglas, 155) · interfaz: `npm run emulators`, `npm run seed:emulator` (resembrar antes de cada corrida), `npm run build:emulator && node scripts/serve.mjs dist-emulator 5174`, `node test-ui/control.cjs` (42 pasos).
 - Si cambia `firestore.rules`: el dueño debe publicarlas en la consola ANTES de subir el código que las usa (Cloudflare despliega al subir a `main`).
 - Producción: `npm run build` exige la variable `FIREBASE_CONFIG` (JSON de la app web de `iskonex-control`); Cloudflare Workers Builds publica con `npx wrangler deploy`.
 
 ## Pendiente (fases)
 1. Hecho: etapas y pagos; botón «Recordar» (WhatsApp/correo) en «Para cobrar»; aviso diario por Telegram al dueño (`worker-avisos/`, Worker aparte con cron, sin ruta pública; secretos `GOOGLE_SERVICE_ACCOUNT` de solo lectura, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` los pone el dueño con `wrangler secret put`). Reportes por mes (página Pagos, con selector de mes) y exportación a CSV (pagos del mes y cartera) hechos.
-2. Licencia por hotel desde Control: hecha (sección «Licencias»; `src/licencia.js` usa una segunda app de Firebase con el Google del dueño; la ficha del hotel guarda `firebase_config`; Hotelex lee `license/current`). Requiere en cada hotel: reglas publicadas, `license_admins/{correo}` creado a mano, y `control.iskonex.com` autorizado en la clave de API y en los dominios de Auth.
+2. Licencia por hotel desde Control: hecha (sección «Licencias»; `src/licencia.js` usa una segunda app de Firebase con el Google del dueño; la ficha del hotel guarda `firebase_config`; Hotelex lee `license/current`). Escribe en `license/current` el MISMO documento que usa Hotelex (`core/license.js`: topes, módulos, `lock_from`, precio…), validado antes de enviar. Hotelex solo deja cambiarla al rol `admin` del hotel (no hay `license_admins`). Requiere en cada hotel: las reglas de licencias de Hotelex publicadas, tu cuenta de Google como admin del hotel (`users/{uid}`), y `control.iskonex.com` autorizado en la clave de API y en los dominios de Auth.
 3. Scrum y Vértice aún no tienen bloqueo por licencia.

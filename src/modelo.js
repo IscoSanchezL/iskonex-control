@@ -331,14 +331,19 @@ export function mensajeCobro(inst, cliente, e = estado(inst), hoy = today()) {
 /** Lo que Control escribe en el hotel. Una instalación inactiva queda suspendida; sin vencimiento no bloquea. */
 export const licenciaDe = (inst, by, ts = nowTs()) => {
   const off = inst.active === false, susp = off || inst.suspended === true;
-  return { plan: String(inst.plan || ''), valid_until: inst.valid_until || '', grace_days: Number.isInteger(inst.grace_days) ? inst.grace_days : DEFAULT_GRACE,
-    suspended: susp, suspended_reason: susp ? (off ? 'Instalación inactiva en Control' : String(inst.suspended_reason || '')) : '', updated_at: ts, updated_by: String(by || '').toLowerCase() };
+  const grace = Number.isInteger(inst.grace_days) ? inst.grace_days : DEFAULT_GRACE;
+  // Mismo documento que Hotelex guarda en license/current (core/license.js, normalizeLicense): lock_from = vencimiento + días de gracia.
+  return { plan: String(inst.plan || ''), trial: false, max_rooms: inst.max_rooms, max_users: inst.max_users, modules: inst.modules, starts: inst.starts || '',
+    valid_until: inst.valid_until || '', grace_days: grace, lock_from: isIso(inst.valid_until) ? addDays(inst.valid_until, grace) : '',
+    suspended: susp, suspended_reason: susp ? (off ? 'Instalación inactiva en Control' : String(inst.suspended_reason || '')) : '',
+    billing_cycle: inst.billing_cycle, price: inst.price, currency: 'COP', notes: '', updated_at: ts, updated_by: String(by || '').toLowerCase() };
 };
 /** ¿Lo que tiene el hotel coincide con Control? sin_licencia · ok · desfasada. */
 export function sincronia(inst, remota) {
   if (!remota) return 'sin_licencia';
-  const l = licenciaDe(inst, '');
-  return ['plan', 'valid_until', 'grace_days', 'suspended'].every((k) => remota[k] === l[k]) ? 'ok' : 'desfasada';
+  const l = licenciaDe(inst, ''), igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const mods = (m) => Object.fromEntries(MODULE_KEYS.map((k) => [k, m?.[k] === true]));
+  return ['plan', 'max_rooms', 'max_users', 'starts', 'valid_until', 'grace_days', 'lock_from', 'suspended', 'billing_cycle', 'price'].every((k) => remota[k] === l[k]) && igual(mods(remota.modules), mods(l.modules)) ? 'ok' : 'desfasada';
 }
 export const SINCRONIA = { sin_licencia: 'Sin licencia en el hotel', ok: 'Sincronizada', desfasada: 'Desfasada: aplique la licencia' };
 
