@@ -39,7 +39,7 @@ fs.cpSync(path.join(root, 'public'), out, { recursive: true });
 
 // Cabeceras de seguridad. Control es privado: no se indexa y no se puede incrustar.
 const connect = ["'self'", 'https://firestore.googleapis.com', 'https://identitytoolkit.googleapis.com', 'https://securetoken.googleapis.com', 'https://www.googleapis.com', ...(EMU ? ['http://127.0.0.1:8086', 'ws://127.0.0.1:8086', 'http://127.0.0.1:9099'] : [])].join(' ');
-const frames = `https://${config.authDomain} https://accounts.google.com${EMU ? ' http://127.0.0.1:9099' : ''}`;
+const frames = `https://${config.authDomain} https://*.firebaseapp.com https://*.web.app https://accounts.google.com${EMU ? ' http://127.0.0.1:9099' : ''}`;
 const csp = ["default-src 'self'", "script-src 'self' https://apis.google.com", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: https://lh3.googleusercontent.com", `connect-src ${connect}`, `frame-src ${frames}`, "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'", "object-src 'none'"].join('; ');
 fs.writeFileSync(path.join(out, '_headers'), `/*
   Content-Security-Policy: ${csp}

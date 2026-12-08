@@ -1,13 +1,14 @@
 // ISKONEX Control · una sola consola para todos los clientes e instalaciones (Hotelex, Scrum, Vértice).
 import { auth, EMULATOR, loginGoogle, loginEmulador, signOut, onAuthStateChanged } from './firebase.js';
+import { leerLicenciaHotel, aplicarLicenciaHotel } from './licencia.js';
 import { esAdmin, cargarTodo, guardarCliente, guardarInstalacion, pagosDe, pagosRecientes, registrarPago, registrarPagoWeb } from './data.js';
-import { PRODUCTS, PRODUCT_KEYS, CYCLES, STAGES, METHODS, DEFAULT_GRACE, estado, needsCollection, isLive, resumen, cop, today, cleanCliente, cleanInstalacion, cleanPago, cleanPagoWeb, mensajeCobro, stageLabel, stageOptions, saldoWeb, WEB_KINDS, suggestPayment, paymentBase, addMonths } from './modelo.js';
+import { PRODUCTS, PRODUCT_KEYS, CYCLES, STAGES, METHODS, DEFAULT_GRACE, estado, needsCollection, isLive, resumen, cop, today, cleanCliente, cleanInstalacion, cleanPago, cleanPagoWeb, mensajeCobro, sincronia, SINCRONIA, stageLabel, stageOptions, saldoWeb, WEB_KINDS, suggestPayment, paymentBase, addMonths } from './modelo.js';
 import { esc, $, $$, toast, modal, field, area, select, check, formData, badge, chip } from './ui.js';
 
-const S = { user: null, clientes: [], instalaciones: [], pagos: null, q: '', etapa: '', menu: false, msg: '' };
+const S = { lic: {}, user: null, clientes: [], instalaciones: [], pagos: null, q: '', etapa: '', menu: false, msg: '' };
 const app = $('#app');
 const cli = (id) => S.clientes.find((c) => c.id === id);
-const route = () => { const h = location.hash.replace(/^#\/?/, '').split('/'); return h[0] === 'p' && PRODUCTS[h[1]] ? { page: 'p', p: h[1] } : { page: ['clientes', 'pagos'].includes(h[0]) ? h[0] : 'resumen' }; };
+const route = () => { const h = location.hash.replace(/^#\/?/, '').split('/'); return h[0] === 'p' && PRODUCTS[h[1]] ? { page: 'p', p: h[1] } : { page: ['clientes', 'pagos', 'licencias'].includes(h[0]) ? h[0] : 'resumen' }; };
 
 /* ---------- tema ---------- */
 const theme = () => { try { return localStorage.getItem('control-theme'); } catch { return null; } };
@@ -41,7 +42,7 @@ const count = (k) => S.instalaciones.filter((i) => i.product === k && isLive(est
 function nav(r) {
   const a = (href, on, inner, pc = '') => `<a href="${href}" class="${on ? 'on' : ''}" ${pc ? `style="--pc:${pc}"` : ''}>${inner}</a>`;
   return `<nav class="nav" aria-label="Principal">
-    ${a('#/resumen', r.page === 'resumen', 'Resumen')}${a('#/clientes', r.page === 'clientes', `Clientes <span class="n">${S.clientes.filter((c) => c.active).length}</span>`)}${a('#/pagos', r.page === 'pagos', 'Pagos')}
+    ${a('#/resumen', r.page === 'resumen', 'Resumen')}${a('#/clientes', r.page === 'clientes', `Clientes <span class="n">${S.clientes.filter((c) => c.active).length}</span>`)}${a('#/pagos', r.page === 'pagos', 'Pagos')}${a('#/licencias', r.page === 'licencias', 'Licencias')}
     <div class="sec">Productos</div>
     ${PRODUCT_KEYS.map((k) => { const p = PRODUCTS[k]; return a(`#/p/${k}`, r.page === 'p' && r.p === k, `<span class="dot"></span>${p.name}<span class="n">${count(k)}</span>`, p.color); }).join('')}</nav>`;
 }
@@ -50,7 +51,7 @@ function render() {
   if (!S.user) return;
   const r = route();
   const pc = r.page === 'p' ? PRODUCTS[r.p].color : 'var(--primary)';
-  const body = r.page === 'resumen' ? vResumen() : r.page === 'clientes' ? vClientes() : r.page === 'pagos' ? vPagos() : vProducto(r.p);
+  const body = r.page === 'resumen' ? vResumen() : r.page === 'clientes' ? vClientes() : r.page === 'pagos' ? vPagos() : r.page === 'licencias' ? vLicencias() : vProducto(r.p);
   if (r.page === 'pagos' && !S.pagos) cargarPagos();
   app.innerHTML = `<div class="shell" style="--pc:${pc}">
     <aside class="side${S.menu ? ' open' : ''}"><div class="brand"><img class="logo light" src="/img/logo.png" alt="ISKONEX"><img class="logo dark" src="/img/logo-blanco.png" alt="ISKONEX"><small>CONTROL</small></div>
@@ -59,7 +60,7 @@ function render() {
     <main class="content">${body}</main></div></div>`;
   const s = $('[data-q]'); if (s) { s.value = S.q; }
 }
-const titulo = (r) => (r.page === 'resumen' ? 'Resumen' : r.page === 'clientes' ? 'Clientes' : r.page === 'pagos' ? 'Pagos' : `${PRODUCTS[r.p].name}`);
+const titulo = (r) => (r.page === 'resumen' ? 'Resumen' : r.page === 'clientes' ? 'Clientes' : r.page === 'pagos' ? 'Pagos' : r.page === 'licencias' ? 'Licencias' : `${PRODUCTS[r.p].name}`);
 
 function vResumen() {
   const R = resumen(S.instalaciones);
@@ -93,6 +94,18 @@ function filaCobro(i, e) {
   return `<tr class="click" data-act="edit-inst" data-id="${i.id}"><td data-l="Producto">${chip(p)}</td><td data-l="${esc(p.unit)}"><b>${esc(i.name)}</b></td><td data-l="Cliente">${esc(c?.name || '—')}<br><small>${esc(c?.owner_phone || '')}</small></td><td data-l="Vence">${i.product === 'web' ? 'Saldo a la entrega' : esc(i.valid_until || '—')}</td><td data-l="Estado">${badge(e)}</td><td data-l="Precio" class="right">${i.product === 'web' ? cop(e.saldo) : cop(i.price)}${recordatorio(i, c, e)}</td></tr>`;
 }
 
+function vLicencias() {
+  const hoteles = S.instalaciones.filter((i) => i.product === 'hotelex' && i.active);
+  const fila = (i) => {
+    const e = estado(i), c = cli(i.cliente_id), r = S.lic[i.id], sin = sincronia(i, r === undefined ? undefined : r);
+    const sync = r === undefined ? '<span class="muted">Sin verificar</span>' : `<span class="badge b-${sin === 'ok' ? 'ok' : 'warn'}">${esc(SINCRONIA[sin])}</span>`;
+    return `<tr><td data-l="Hotel"><b>${esc(i.name)}</b><br><small>${esc(i.domain || '')}</small></td><td data-l="Cliente">${esc(c?.name || '—')}</td><td data-l="Vence">${esc(i.valid_until || '—')}<br><small>gracia ${i.grace_days ?? DEFAULT_GRACE} días</small></td>
+      <td data-l="Cobro">${badge(e)}</td><td data-l="En el hotel">${i.firebase_config ? sync : '<span class="badge b-warn">Falta la configuración de Firebase</span>'}</td>
+      <td data-l="Acciones" class="right">${i.firebase_config ? `<button class="btn sm" data-act="lic-ver" data-id="${i.id}">Verificar</button> <button class="btn sm primary" data-act="lic-aplicar" data-id="${i.id}">Aplicar licencia</button>` : `<button class="btn sm" data-act="edit-inst" data-id="${i.id}">Abrir ficha</button>`}</td></tr>`;
+  };
+  return `<div class="card"><div class="head"><h2>Licencia de cada hotel</h2><span class="muted">Control escribe el vencimiento en el hotel; el panel del hotel se bloquea solo al terminar la gracia. «Verificar» y «Aplicar» piden entrar con su Google en el proyecto de ese hotel.</span></div>
+    ${hoteles.length ? `<div class="table-wrap"><table class="rt"><thead><tr><th>Hotel</th><th>Cliente</th><th>Vence</th><th>Cobro</th><th>En el hotel</th><th></th></tr></thead><tbody>${hoteles.map(fila).join('')}</tbody></table></div>` : '<div class="empty">Aún no hay hoteles activos.</div>'}</div>`;
+}
 function vClientes() {
   const q = S.q.trim().toLowerCase();
   const list = S.clientes.filter((c) => !q || [c.name, c.owner_name, c.owner_email, c.email, c.tax_id, ...instOf(c.id).map((i) => i.name)].join(' ').toLowerCase().includes(q));
@@ -296,6 +309,18 @@ app.addEventListener('change', (e) => {
   S.etapa = e.target.value; const r = route(), p = PRODUCTS[r.p], q = S.q.trim().toLowerCase();
   $('#tabla-inst').innerHTML = tablaInst(S.instalaciones.filter((i) => i.product === r.p && filtraEtapa(i) && (!q || [i.name, i.domain, i.project, cli(i.cliente_id)?.name].join(' ').toLowerCase().includes(q))), p);
 });
+/** Verifica o aplica la licencia de un hotel. Aplicar pide confirmar: si el estado es vencida/suspendida, el hotel se bloquea. */
+async function licenciaHotel(aplicar, i, btn) {
+  if (!i || EMULATOR) { if (EMULATOR) toast('En el emulador no hay hoteles reales.', true); return; }
+  const e = estado(i);
+  if (aplicar && !confirm(`Aplicar la licencia a «${i.name}»:\n· vence ${i.valid_until || 'sin fecha'} · gracia ${i.grace_days ?? DEFAULT_GRACE} días · ${i.suspended || !i.active ? 'SUSPENDIDO' : 'no suspendido'}\nEstado de cobro: ${e.label}.${['locked', 'suspended', 'inactive'].includes(e.status) ? '\n\nATENCIÓN: el hotel quedará BLOQUEADO.' : ''}\n\nSe abrirá la ventana de Google del hotel.`)) return;
+  btn.disabled = true;
+  try {
+    if (aplicar) { S.lic[i.id] = await aplicarLicenciaHotel(i); toast(`Licencia aplicada a ${i.name}`); }
+    else { S.lic[i.id] = await leerLicenciaHotel(i); toast(`${i.name}: ${SINCRONIA[sincronia(i, S.lic[i.id])]}`); }
+  } catch (err) { toast(err.message || String(err), true); }
+  btn.disabled = false; render();
+}
 app.addEventListener('click', async (e) => {
   const t = e.target.closest('[data-act]'); if (!t) return;
   const a = t.dataset.act;
@@ -303,6 +328,7 @@ app.addEventListener('click', async (e) => {
   else if (a === 'logout') await signOut(auth);
   else if (a === 'menu') { S.menu = !S.menu; $('.side').classList.toggle('open', S.menu); }
   else if (a === 'theme') setTheme((document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark' ? 'light' : 'dark');
+  else if (a === 'lic-ver' || a === 'lic-aplicar') await licenciaHotel(a === 'lic-aplicar', S.instalaciones.find((i) => i.id === t.dataset.id), t);
   else if (a === 'new-cli') formCliente();
   else if (a === 'ficha') fichaCliente(t.dataset.id);
   else if (a === 'new-inst') formInst({ product: t.dataset.p });

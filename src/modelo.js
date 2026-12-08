@@ -271,3 +271,18 @@ export function mensajeCobro(inst, cliente, e = estado(inst), hoy = today()) {
   else cuerpo = `el servicio de ${cosa} vence el ${inst.valid_until} (${e.days === 0 ? 'hoy' : `en ${e.days} días`}). Valor a pagar: ${cop(inst.price)}.`;
   return `${saludo}, le recordamos que ${cuerpo} Gracias. — ISKONEX`;
 }
+
+/* ---------- licencia del hotel (Control la escribe en license/current del proyecto del hotel) ---------- */
+/** Lo que Control escribe en el hotel. Una instalación inactiva queda suspendida; sin vencimiento no bloquea. */
+export const licenciaDe = (inst, by, ts = nowTs()) => {
+  const off = inst.active === false, susp = off || inst.suspended === true;
+  return { plan: String(inst.plan || ''), valid_until: inst.valid_until || '', grace_days: Number.isInteger(inst.grace_days) ? inst.grace_days : DEFAULT_GRACE,
+    suspended: susp, suspended_reason: susp ? (off ? 'Instalación inactiva en Control' : String(inst.suspended_reason || '')) : '', updated_at: ts, updated_by: String(by || '').toLowerCase() };
+};
+/** ¿Lo que tiene el hotel coincide con Control? sin_licencia · ok · desfasada. */
+export function sincronia(inst, remota) {
+  if (!remota) return 'sin_licencia';
+  const l = licenciaDe(inst, '');
+  return ['plan', 'valid_until', 'grace_days', 'suspended'].every((k) => remota[k] === l[k]) ? 'ok' : 'desfasada';
+}
+export const SINCRONIA = { sin_licencia: 'Sin licencia en el hotel', ok: 'Sincronizada', desfasada: 'Desfasada: aplique la licencia' };
